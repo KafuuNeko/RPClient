@@ -13,7 +13,7 @@ import me.kafuuneko.rpclient.utils.jsonObject
  */
 internal object ToolInvocationCheckpointCodec {
     /**
-     * 封装已通过容量校验的结果，保留既有检查点键名。
+     * 封装已通过容量校验的工具结果与本次调用的授权信息。
      * @param encodedResult 已编码的实际工具结果。
      * @param writesMemory 调用时冻结的记忆写入标志，拒绝记录可省略。
      * @param proposal 等待确认或最终提交的提案。
@@ -37,7 +37,7 @@ internal object ToolInvocationCheckpointCodec {
         payload["result"]?.takeIf { it.isJsonObject }?.asJsonObject
 
     /**
-     * 回放工具调用或恢复等待卡片，不要求旧的纯结果记录包含提案元数据。
+     * 回放工具调用或恢复等待卡片，拒绝回执只包含结果。
      * @param payload 解密后的调用检查点。
      * @return 可向模型回放或交给界面展示的结果。
      * @throws IllegalArgumentException 检查点缺少结果对象。

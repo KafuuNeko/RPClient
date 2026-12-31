@@ -82,7 +82,7 @@ internal class MemoryCommitSession(
         }
         // 提升不会改源版本，自身失败不阻断后续编辑或独立条目。
         if (outcome == ProposalOutcome.Applied) {
-            if (proposal.proposalId.isNotBlank()) mAppliedProposals.add(proposal.proposalId)
+            mAppliedProposals.add(proposal.proposalId)
         } else if (target != null && !isPromotion) {
             mFailedTargets.add(target)
         }
@@ -209,7 +209,7 @@ internal class MemoryCommitSession(
             quote = exact ?: quote,
             rangeStart = start,
             rangeEnd = start?.let { it + exact.length },
-            originRef = proposal.proposalId.ifBlank { mContext.invocationId },
+            originRef = proposal.proposalId,
             createdAt = System.currentTimeMillis(),
         )
     }

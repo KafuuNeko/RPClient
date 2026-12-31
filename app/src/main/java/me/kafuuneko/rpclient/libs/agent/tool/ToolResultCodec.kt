@@ -64,23 +64,61 @@ object ToolResultCodec {
         require(toString().toByteArray(Charsets.UTF_8).size <= MAX_RESULT_BYTES && contentLength <= MAX_TEXT_CHARACTERS) { "Tool result is too large" }
     }
 
-    /** 判断已编码的工具结果是否表示执行成功。 */
-    fun isSuccess(encoded: JsonObject): Boolean = encoded["kind"]?.asString == "success"
+    private fun JsonObject.stringOrNull(key: String): String? =
+        get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
 
-    /** 判断已编码的工具结果是否为可恢复错误，可选同时匹配指定错误码。 */
+    private fun JsonObject.optionalInt(key: String): Int? = get(key)?.let { value ->
+        requireNotNull(value.exactIntOrNull()) { "Invalid integer in tool result: $key" }
+    }
+
+    /**
+     * 判断工具结果的成功标记，不把缺失或异常类型当作成功。
+     * @param encoded 已编码的工具结果。
+     * @return 是否为成功结果。
+     */
+    fun isSuccess(encoded: JsonObject): Boolean = encoded.stringOrNull("kind") == "success"
+
+    /**
+     * 为聚合工具提取成功结果的数据体，失败或试算占位不能提供来源依据。
+     * @param encoded 已编码的工具结果。
+     * @return 供调用方只读访问的数据对象，缺失或类型异常时为空。
+     */
+    internal fun successDataOrNull(encoded: JsonObject): JsonObject? {
+        if (!isSuccess(encoded)) return null
+        return encoded["data"]?.takeIf { it.isJsonObject }?.asJsonObject
+    }
+
+    /**
+     * 匹配可恢复错误，拒绝回执还需核对错误码。
+     * @param encoded 已编码的工具结果。
+     * @param code 指定错误码，缺省时只判断类别。
+     * @return 结果是否满足指定的错误条件。
+     */
     fun isRecoverableError(encoded: JsonObject, code: String? = null): Boolean =
-        encoded["kind"]?.asString == "recoverable_error" &&
-            (code == null || encoded["code"]?.asString == code)
+        encoded.stringOrNull("kind") == "recoverable_error" &&
+            (code == null || errorCode(encoded) == code)
 
-    /** 读取已编码错误结果中的稳定诊断码，成功结果返回空。 */
-    fun errorCode(encoded: JsonObject): String? = encoded["code"]?.asString
+    /**
+     * 读取失败结果中的稳定诊断码。
+     * @param encoded 已编码的工具结果。
+     * @return 字符串错误码，未提供或类型无效时为空。
+     */
+    fun errorCode(encoded: JsonObject): String? = encoded.stringOrNull("code")
 
-    /** 判断已编码结果是否声明了可按字符续读的文本页偏移。 */
-    fun isTextPage(encoded: JsonObject): Boolean = encoded.has("textOffset")
+    /**
+     * 判断工具是否声明了可按字符续读的文本页。
+     * @param encoded 已编码的工具结果。
+     * @return 是否携带可用的页起点。
+     */
+    fun isTextPage(encoded: JsonObject): Boolean = encoded["textOffset"]?.exactIntOrNull() != null
 
-    /** 读取可续读文本页中的当前正文片段，非文本页返回空。 */
+    /**
+     * 读取可续读文本页的当前正文片段。
+     * @param encoded 已编码的工具结果。
+     * @return 可参与预算裁剪的正文，非文本页返回空。
+     */
     fun textPageContent(encoded: JsonObject): String? =
-        if (isTextPage(encoded)) encoded.getAsJsonObject("data")?.get("text")?.asString else null
+        if (isTextPage(encoded)) successDataOrNull(encoded)?.stringOrNull("text") else null
 
     /** 返回移除修正提示后的结果副本，供最低正文预算试算压缩错误占位。 */
     fun stripHint(encoded: JsonObject): JsonObject = encoded.deepCopy().apply { remove("hint") }
@@ -92,8 +130,8 @@ object ToolResultCodec {
      * @return 精简数据体后的结果对象。
      */
     fun withoutPayload(encoded: JsonObject): JsonObject {
-        if (!isSuccess(encoded)) return encoded
-        if (encoded.getAsJsonObject("data").size() == 0) return encoded
+        val data = successDataOrNull(encoded) ?: return encoded
+        if (data.size() == 0) return encoded
         return encoded.deepCopy().apply {
             add("data", JsonObject())
             addProperty("truncated", true)
@@ -106,14 +144,17 @@ object ToolResultCodec {
      * @param result 当前调用的结构化结果。
      * @param limit 允许保留的最大文本长度。
      * @return 满足当前文本额度的结果页。
+     * @throws IllegalArgumentException 起始偏移、长度限制或裁剪后的游标无效。
      */
     fun limitTextPage(result: JsonObject, limit: Int): JsonObject {
         // 缩短正文时同步修正游标，避免后续读取跳过被裁剪的内容。
-        val offset = result["textOffset"]?.asInt ?: return result
-        val data = result.getAsJsonObject("data")
-        val text = data["text"].asString
+        val offset = result.optionalInt("textOffset") ?: return result
+        require(offset >= 0 && limit >= 0) { "Invalid text page bounds" }
+        val text = successDataOrNull(result)?.stringOrNull("text") ?: return result
         if (text.length <= limit) return result
         val end = if (limit > 0 && text[limit].isLowSurrogate()) limit - 1 else limit
+        // 即使起点能装入整数，累加保留长度后也不能回绕到前一页。
+        require(offset <= Int.MAX_VALUE - end) { "Text page offset overflow" }
         val next = offset + end
         return result.deepCopy().apply {
             getAsJsonObject("data").apply {
@@ -131,26 +172,27 @@ object ToolResultCodec {
      *
      * @param value 已保存的工具结果对象。
      * @return 从结构化记录恢复的工具结果。
+     * @throws IllegalArgumentException 检查点中的定宽整数无效。
      */
     fun decode(value: JsonObject): ToolResult {
         // 等待用户的结果按显式请求类型恢复读取和写入确认。
-        return when (value["kind"].asString) {
+        return when (value.stringOrNull("kind")) {
             "success" -> ToolResult.Success(
-                value.getAsJsonObject("data").deepCopy(),
-                value["writeDisposition"]?.asString?.let(ToolWriteDisposition::valueOf),
-                value["truncated"].asBoolean,
-                value["nextCursor"]?.asString,
-                value["textOffset"]?.asInt,
-                nextOffset = value["nextOffset"]?.asInt,
+                data = value.getAsJsonObject("data").deepCopy(),
+                writeDisposition = value["writeDisposition"]?.asString?.let(ToolWriteDisposition::valueOf),
+                truncated = value["truncated"].asBoolean,
+                nextCursor = value["nextCursor"]?.asString,
+                textOffset = value.optionalInt("textOffset"),
+                nextOffset = value.optionalInt("nextOffset"),
             )
 
             "recoverable_error" -> ToolResult.RecoverableError(
-                value["code"].asString,
-                value["hint"]?.asString,
-                value["httpStatus"]?.asInt,
+                code = requireNotNull(errorCode(value)) { "Missing tool error code" },
+                hint = value["hint"]?.asString,
+                httpStatus = value.optionalInt("httpStatus"),
             )
 
-            "fatal_error" -> ToolResult.FatalError(value["code"].asString)
+            "fatal_error" -> ToolResult.FatalError(requireNotNull(errorCode(value)) { "Missing tool error code" })
             "awaiting_user" -> ToolResult.AwaitingUser(
                 value["question"].asString,
                 value.getAsJsonArray("options").map { it.asString },

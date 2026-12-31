@@ -410,7 +410,7 @@ class AgentRunManager(
         val canPublish =
             if (conversation is ConversationRef.Group && result.kind == ToolUserRequestKind.Input) {
                 val checkpoint = mRuns.readCheckpoint(run.id) ?: return null
-                !checkpoint.has("replacingId")
+                !mCodec.isReplacingMessage(checkpoint)
             } else false
         return AgentWaitingQuestion(run.id, invocation.id, result, canPublish)
     }

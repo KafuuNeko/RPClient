@@ -4,6 +4,7 @@ import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
+import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.connection.WebSearchPlan
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
@@ -177,40 +178,31 @@ class AgentToolBoundaryTest {
         }
     }
 
-    /** 自定义载荷的同名字段不能改写操作、去重标识或证据，同时保留旧版平铺记录。 */
+    /** 自定义载荷的同名字段不能改写操作、去重标识或证据。 */
     @Test
     fun customPayloadNeverBecomesInvocationMetadata() {
         val payload = jsonObject(
             "operation" to "pin", "proposalId" to "business", "sourceMessageId" to 42L,
             "sourceFingerprint" to "local", "payload" to jsonObject("text" to "note"),
         )
-        // 有无历史证据都不应被业务载荷污染，嵌套节点优先于根上的扩展字段。
+        // 有无历史证据都不应被业务载荷污染。
         val evidence = ProposalEvidenceRef(7L, "original")
         for (ref in listOf(null, evidence)) {
             val proposal = CustomProposal("custom_note", "invocation", ref, payload)
             val encoded = LocalProposalCodec.encode(proposal)
             assertEquals(payload, encoded.getAsJsonObject("payload"))
-            encoded.addProperty("legacy", "ignore")
             val decoded =
                 LocalProposalCodec.decode(JsonParser.parseString(encoded.toString()).asJsonObject)
             assertEquals(proposal, decoded)
         }
-        // 已有检查点没有独立对象时只回收非保留字段。
-        val legacy = jsonObject(
-            "operation" to "custom_note", "proposalId" to "old", "sourceMessageId" to 7L,
-            "sourceFingerprint" to "original", "tag" to "quest", "payload" to "flat",
-        )
-        val flat = jsonObject("tag" to "quest", "payload" to "flat")
-        assertEquals(
-            CustomProposal("custom_note", "old", evidence, flat),
-            LocalProposalCodec.decode(legacy)
-        )
-        legacy.remove("payload")
-        flat.remove("payload")
-        assertEquals(
-            CustomProposal("custom_note", "old", evidence, flat),
-            LocalProposalCodec.decode(legacy)
-        )
+        // 载荷缺失或损坏时不能从根字段拼装出可提交的业务数据。
+        val valid = LocalProposalCodec.encode(CustomProposal("custom_note", "call", null, payload))
+        for (field in listOf("payload", "proposalId")) {
+            val missing = valid.deepCopy().apply { remove(field) }
+            assertThrows(IllegalArgumentException::class.java) { LocalProposalCodec.decode(missing) }
+        }
+        valid.addProperty("payload", "not an object")
+        assertThrows(IllegalArgumentException::class.java) { LocalProposalCodec.decode(valid) }
     }
 
     /** 回放保留写入性质与提案，拒绝回执不能附带待提交写入。 */
@@ -225,15 +217,13 @@ class AgentToolBoundaryTest {
         assertTrue(codec.writesMemory(saved))
         assertEquals(proposal, codec.decodeProposal(saved))
         assertEquals(staged, codec.decodeResult(saved))
-        // 旧版拒绝记录仅有结果，不能据此推断任何写入授权。
-        val declined = jsonObject(
-            "result" to jsonObject(
-                "kind" to "recoverable_error",
-                "code" to "user_declined"
-            )
-        )
+        // 当前拒绝回执只保存结果，不能从中推断任何写入授权。
+        val decline = ToolResult.RecoverableError(ToolErrorCode.USER_DECLINED)
+        val declined = codec.encode(ToolResultCodec.encode(decline))
         assertTrue(codec.isDeclined(declined))
         assertFalse(codec.isDeclined(jsonObject("result" to JsonNull.INSTANCE)))
+        val badCode = ToolResultCodec.encode(decline).apply { add("code", JsonNull.INSTANCE) }
+        assertFalse(codec.isDeclined(codec.encode(badCode)))
         assertThrows(IllegalArgumentException::class.java) {
             codec.writesMemory(saved.deepCopy().apply { addProperty("writesMemory", "false") })
         }
@@ -259,6 +249,40 @@ class AgentToolBoundaryTest {
         )
     }
 
+    /** 回放或裁剪分页结果时不能把越界偏移截成有效游标，也不能伪造远端状态。 */
+    @Test
+    fun recordedResultsRejectLossyOffsetsAndStatusCodes() {
+        val success = ToolResult.Success(
+            data = jsonObject("text" to "sample"),
+            textOffset = 7,
+            nextOffset = 13,
+        )
+        val page = ToolResultCodec.encode(success)
+        val failure =
+            ToolResultCodec.encode(ToolResult.RecoverableError("failed", httpStatus = 429))
+        // 用实际持久化读取的数字节点检查页起点、续页位置及状态码。
+        for (raw in listOf("4294967297", "1.5", "\"1\"", "null")) {
+            val invalid = JsonParser.parseString(raw)
+            for (field in listOf("textOffset", "nextOffset", "httpStatus")) {
+                val result = if (field == "httpStatus") failure else page
+                val damaged = result.deepCopy().apply { add(field, invalid) }
+                val checkpoint = ToolInvocationCheckpointCodec.encode(damaged)
+                assertThrows(IllegalArgumentException::class.java) {
+                    ToolInvocationCheckpointCodec.decodeResult(checkpoint)
+                }
+            }
+            val preview = success.copy(data = jsonObject("httpStatus" to invalid))
+            assertNull(HttpToolResultCodec.httpStatus(preview))
+        }
+        // 单独验证起点有效但加上保留长度后溢出的情况，并保留正常续页行为。
+        val nearEnd = ToolResultCodec.encode(success.copy(textOffset = Int.MAX_VALUE))
+        assertThrows(IllegalArgumentException::class.java) {
+            ToolResultCodec.limitTextPage(nearEnd, limit = 2)
+        }
+        val trimmed = ToolResultCodec.decode(ToolResultCodec.limitTextPage(page, limit = 2))
+        assertEquals(9, (trimmed as ToolResult.Success).nextOffset)
+    }
+
     /** 聚合读写性质来自实际成功来源，错误占位与未知来源不得推断为只读。 */
     @Test
     fun searchEffectRequiresARecognizedSuccessfulSource() {
@@ -278,6 +302,11 @@ class AgentToolBoundaryTest {
                 "recoverable_error"
             )
         }))
-        assertNull(plan.resolvedEffect(result("get").apply { add("data", JsonNull.INSTANCE) }))
+        for (field in listOf("kind", "data")) {
+            assertNull(plan.resolvedEffect(result("get").apply { add(field, JsonNull.INSTANCE) }))
+        }
+        assertNull(plan.resolvedEffect(result("post").apply {
+            getAsJsonObject("data").add("source", JsonNull.INSTANCE)
+        }))
     }
 }

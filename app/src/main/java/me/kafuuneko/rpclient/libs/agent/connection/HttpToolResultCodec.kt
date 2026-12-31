@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.tool.SearchMode
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
+import me.kafuuneko.rpclient.libs.agent.tool.exactIntOrNull
 
 /**
  * 将外部 JSON、RSS 或已识别的搜索结果页映射为有界、不可信资料页。
@@ -178,9 +179,20 @@ object HttpToolResultCodec {
         )
     }
 
-    /** 读取 HTTP 工具成功结果中附带的远端状态码，未附带时返回空。 */
-    fun httpStatus(result: ToolResult.Success): Int? =
-        result.data["httpStatus"]?.takeIf { it.isJsonPrimitive }?.asInt
+    /**
+     * 读取映射后的资料页，供聚合搜索筛选可展示的条目。
+     * @param result HTTP 工具的成功结果。
+     * @return 保留原始顺序的条目数组，缺失或类型错误时为空。
+     */
+    internal fun itemsOrNull(result: ToolResult.Success): JsonArray? =
+        result.data["items"]?.takeIf { it.isJsonArray }?.asJsonArray
+
+    /**
+     * 读取 HTTP 工具成功结果中附带的远端状态码。
+     * @param result 已映射的成功结果。
+     * @return 精确的状态码，未附带或数值无效时为空。
+     */
+    fun httpStatus(result: ToolResult.Success): Int? = result.data["httpStatus"]?.exactIntOrNull()
 
     /** 将远端状态码写入测试或预览结果的数据体，供设置页和协议层共享同一键名。 */
     fun putHttpStatus(target: JsonObject, status: Int?) {

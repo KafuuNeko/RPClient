@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
-import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
 import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
 import me.kafuuneko.rpclient.libs.agent.model.ToolExecutionContext
@@ -9,7 +8,6 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolInvocationCheckpointCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposal
-import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCodec
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposalEvidenceRef
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposedWrite
 import me.kafuuneko.rpclient.libs.groupchat.GroupChatMacros
@@ -387,7 +385,11 @@ class AgentLocalDataRepository(
     suspend fun proposals(runId: String): List<LocalProposal> =
         proposedWrites(runId).map { it.proposal }
 
-    /** 读取待提交提案和当时调用的工具身份，供最终写入按当前策略落库。 */
+    /**
+     * 读取待提交提案及原调用身份，重复暂存的同一提案只提交一次。
+     * @param runId 当前运行标识。
+     * @return 按提案标识合并的写入及需要同步裁决的调用列表。
+     */
     internal suspend fun proposedWrites(runId: String): List<ProposedWrite> {
         // 在正文提交事务外核验本机载荷并解码为强类型提案，缺失时不能重新执行写入。
         return mDatabase.getAgentRunDao().invocations(runId)
@@ -404,11 +406,7 @@ class AgentLocalDataRepository(
                     confirmationGranted = invocation.confirmationGranted,
                     proposal = proposal,
                 )
-            }.groupBy { write ->
-                write.proposal.proposalId.ifBlank {
-                    AgentJson.canonical(LocalProposalCodec.encode(write.proposal))
-                }
-            }
+            }.groupBy { it.proposal.proposalId }
             .values.map { copies ->
                 copies.first().copy(invocationIds = copies.flatMap { it.invocationIds })
             }

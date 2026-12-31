@@ -173,6 +173,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -2080,6 +2081,34 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 运行恢复拒绝截断的服务商或替换目标，等待卡对损坏的替换标识也不能开放公开回答。 */
+    @Test
+    fun checkpointRejectsLossyRoutingIds(): Unit = runBlocking {
+        AgentHttpServer { _, _ -> error("No network expected") }.use { server ->
+            val input = input(provider(server))
+            val token = AgentExecutionToken(mConversation, "checkpoint", "fixture", 0L)
+            val plan = get<AgentPromptComposer>().prepare(input, token)
+            val codec = get<AgentCheckpointCodec>()
+            val saved = codec.encode(AgentRuntimeCheckpoint(plan))
+            assertFalse(codec.isReplacingMessage(saved))
+            // 构造低位恰好与有效服务商相同的主键，验证完整恢复也会拦截。
+            val overflow = BigInteger.ONE.shiftLeft(64).add(BigInteger.valueOf(input.provider.id))
+            val wrongProvider = saved.deepCopy().apply { addProperty("providerId", overflow) }
+            assertThrows(IllegalArgumentException::class.java) { codec.providerId(wrongProvider) }
+            val providerFailure = runCatching {
+                codec.decode(wrongProvider, input.provider, mConversation)
+            }.exceptionOrNull()
+            assertTrue(providerFailure is IllegalArgumentException)
+            // 异常替换目标不得被当成普通回答，也不能被截断成已有消息。
+            val wrongTarget = saved.deepCopy().apply { addProperty("replacingId", 1.5) }
+            assertTrue(codec.isReplacingMessage(wrongTarget))
+            val targetFailure = runCatching {
+                codec.decode(wrongTarget, input.provider, mConversation)
+            }.exceptionOrNull()
+            assertTrue(targetFailure is IllegalArgumentException)
+        }
+    }
+
     /** 仅超出一个 Token 时先退让最低排名的记忆，保留原始对话。 */
     @Test
     fun partialMemoryTrimPreservesAllHistory(): Unit = runBlocking {
@@ -2614,17 +2643,15 @@ class AgentRuntimeIntegrationTest {
                 jsonObject("message_id" to foreign)
             ) is ToolResult.RecoverableError
         )
-        assertTrue(
-            execute(
-                "upsert_memory",
-                jsonObject(
-                    "body" to "Likes tea.",
-                    "kind" to "preference",
-                    "sourceMessageId" to source,
-                    "evidence" to "like tea"
-                )
-            ) is ToolResult.Success
-        )
+        val staged = execute(
+            "upsert_memory",
+            jsonObject(
+                "body" to "Likes tea.",
+                "kind" to "preference",
+                "sourceMessageId" to source,
+                "evidence" to "like tea"
+            )
+        ) as ToolResult.Success
         val memories =
             get<MemoryRepository>().observeEntries(MemoryTarget.Chat(mConversation.id)).first()
         assertEquals(1, memories.size)
@@ -2641,8 +2668,18 @@ class AgentRuntimeIntegrationTest {
                 jsonObject("memoryId" to memory.ref.id, "table" to "Chat")
             ) is ToolResult.Success
         )
-        // 越界主键的低位与可见记忆相同，读取和修改都必须在定位前拒绝。
+        // 提案定位优先于附带的主键，未提供表名仍应返回本轮尚未落库的正文。
+        val previewArgs = jsonObject(
+            "proposalId" to staged.data["proposalId"],
+            "memoryId" to memory.ref.id,
+        )
+        val preview = execute("read_memory", previewArgs) as ToolResult.Success
+        assertEquals("Likes tea.", preview.data["text"].asString)
+        // 越界主键的低位与可见记忆相同，提案定位也不能让非法参数绕过校验。
         val oversized = BigInteger.ONE.shiftLeft(64).add(BigInteger.valueOf(memory.ref.id))
+        previewArgs.addProperty("memoryId", oversized)
+        val invalidPreview = execute("read_memory", previewArgs) as ToolResult.RecoverableError
+        assertEquals(ToolErrorCode.INVALID_TOOL_ARGUMENTS, invalidPreview.code)
         for (invalid in listOf(oversized, 1.5)) {
             val args = jsonObject("memoryId" to invalid, "table" to "Chat")
             val read = execute("read_memory", args) as ToolResult.RecoverableError

@@ -14,25 +14,20 @@ import me.kafuuneko.rpclient.utils.jsonObject
 
 /**
  * 强类型延后提案与加密检查点 JSON 之间的唯一编解码边界。
- * - 保留既有提案元数据，自定义业务字段独立存储，仍可读取旧版平铺载荷。
+ * - 自定义业务字段只存放在独立载荷内，不参与根节点的身份与证据校验。
  * - 集中收拢 JSON 字段名、空值处理和数值读取，避免业务层直接索引裸 JSON。
  */
 object LocalProposalCodec {
-    private val mReservedCustomKeys = setOf(
-        "operation",
-        "proposalId",
-        "sourceMessageId",
-        "sourceFingerprint",
-    )
-
     /**
      * 将强类型提案编码为可写入本机检查点的 JSON 对象。
      *
      * @param proposal 待持久化的领域提案。
-     * @return 保持检查点字段约定的 JSON 快照。
+     * @return 供检查点持久化的独立快照。
+     * @throws IllegalArgumentException 提案缺少用于去重和依赖校验的身份。
      */
     fun encode(proposal: LocalProposal): JsonObject {
-        // 内置提案沿用检查点字段，自定义载荷与用于校验证据的外层字段隔离。
+        require(proposal.proposalId.isNotBlank()) { "Missing proposal ID" }
+        // 证据只由提案本身提供，自定义载荷不能覆盖这些元数据。
         return when (proposal) {
             is MemoryProposal.Upsert -> encodeMemoryBase(proposal).apply {
                 addProperty("body", proposal.body)
@@ -67,12 +62,13 @@ object LocalProposalCodec {
      *
      * @param raw 从本机检查点解密读取的提案对象。
      * @return 对应领域或自定义类型的延后提案。
-     * @throws IllegalArgumentException 整数无法精确还原，或记忆身份、可见性非法。
+     * @throws IllegalArgumentException 提案身份、载荷、可见性或整数无效。
      */
     fun decode(raw: JsonObject): LocalProposal {
         // 只从根节点读取身份和证据，不能让扩展工具的同名业务参数改变授权依据。
         val operation = raw.requiredString("operation")
-        val proposalId = raw.optionalString("proposalId").orEmpty()
+        val proposalId = raw.requiredString("proposalId")
+        require(proposalId.isNotBlank()) { "Missing proposal ID" }
         val evidence = decodeEvidence(raw)
         return when (operation) {
             MemoryOperation.Upsert.id -> decodeUpsert(raw, proposalId, evidence)
@@ -100,24 +96,22 @@ object LocalProposalCodec {
             SCENE_UPDATE_OPERATION -> SceneUpdateProposal(
                 proposalId = proposalId,
                 expectedRevision = raw.requiredLong("expectedRevision"),
-                changes = parseSceneChanges(raw.getAsJsonArray("changes")),
+                changes = decodeSceneChanges(raw.getAsJsonArray("changes")),
                 evidenceQuote = raw.optionalString("evidence").orEmpty(),
                 evidence = evidence,
             )
 
-            else -> CustomProposal(
-                operation = operation,
-                proposalId = proposalId,
-                evidence = evidence,
-                payload = decodeCustomPayload(raw),
-            )
+            else -> {
+                val payload = raw["payload"]
+                require(payload != null && payload.isJsonObject) { "Invalid custom proposal payload" }
+                CustomProposal(
+                    operation = operation,
+                    proposalId = proposalId,
+                    evidence = evidence,
+                    payload = payload.asJsonObject.deepCopy(),
+                )
+            }
         }
-    }
-
-    /** 旧版自定义工具将载荷平铺到根对象，只有缺少独立对象时才收集这些非保留字段。 */
-    private fun decodeCustomPayload(raw: JsonObject): JsonObject {
-        raw["payload"]?.takeIf { it.isJsonObject }?.let { return it.asJsonObject.deepCopy() }
-        return raw.deepCopy().apply { mReservedCustomKeys.forEach(::remove) }
     }
 
     /**
@@ -137,9 +131,8 @@ object LocalProposalCodec {
         val target = decodeOptionalMemoryRef(raw)
         val revision = raw.optionalLong("expectedRevision")
         require((target == null) == (revision == null)) { "Incomplete memory update identity" }
-        val visibility = raw["visibility"]?.takeUnless { it.isJsonNull }?.let {
-            require(it.isJsonPrimitive && it.asJsonPrimitive.isString) { "Invalid memory visibility" }
-            requireNotNull(MemoryVisibility.fromWireValue(it.asString)) { "Unknown memory visibility" }
+        val visibility = raw.optionalString("visibility")?.let {
+            requireNotNull(MemoryVisibility.fromWireValue(it)) { "Unknown memory visibility" }
         }
         // 保留同轮依赖与重生成前的来源，提交时仍需复核两者。
         return MemoryProposal.Upsert(
@@ -157,22 +150,35 @@ object LocalProposalCodec {
     }
 
     /**
-     * 解析剧情增量数组，同时兼容工具入参中的 `value` 与 `value_json` 两种编码形式。
-     *
-     * @param changes 剧情路径变更 JSON 数组。
-     * @return 供剧情状态编解码器校验与应用的增量列表。
+     * 将模型提供的原生值或 JSON 文本统一转换为剧情增量，省略值表示删除。
+     * @param changes 经工具契约校验的剧情路径变更。
+     * @return 可直接应用或编码的剧情增量。
+     * @throws IllegalArgumentException 同一路径同时指定两种值。
      */
     fun parseSceneChanges(changes: JsonArray): List<SceneStateChange> = changes.map { element ->
         val change = element.asJsonObject
         require(!(change.has("value") && change.has("value_json"))) { "Conflicting scene values" }
-        val path = change.getAsJsonArray("path").map { it.asString }
-        val value = if (change.has("value")) {
-            change["value"].takeUnless { it.isJsonNull }
-        } else {
-            change["value_json"]?.takeUnless { it.isJsonNull }?.asString?.let { AgentJson.parse(it) }
-        }
-        SceneStateChange(path = path, value = value)
+        val value = change["value"]?.takeUnless { it.isJsonNull }
+            ?: change["value_json"]?.takeUnless { it.isJsonNull }?.asString?.let {
+                AgentJson.parse(
+                    it
+                )
+            }
+        SceneStateChange(path = scenePath(change), value = value)
     }
+
+    /** 检查点只保存已解析的值，拒绝把未转换的工具参数误判为删除。 */
+    private fun decodeSceneChanges(changes: JsonArray): List<SceneStateChange> =
+        changes.map { element ->
+            val change = element.asJsonObject
+            require(!change.has("value_json")) { "Unexpected encoded scene value in checkpoint" }
+            SceneStateChange(
+                path = scenePath(change),
+                value = change["value"]?.takeUnless { it.isJsonNull })
+        }
+
+    private fun scenePath(change: JsonObject): List<String> =
+        change.getAsJsonArray("path").map { it.asString }
 
     private fun encodeMemoryBase(proposal: MemoryProposal): JsonObject = jsonObject(
         "operation" to proposal.operation,
@@ -237,7 +243,10 @@ object LocalProposalCodec {
         requireNotNull(optionalString(key)) { "Missing proposal field: $key" }
 
     private fun JsonObject.optionalString(key: String): String? =
-        get(key)?.takeUnless { it.isJsonNull }?.asString
+        get(key)?.takeUnless { it.isJsonNull }?.let {
+            require(it.isJsonPrimitive && it.asJsonPrimitive.isString) { "Invalid string proposal field: $key" }
+            it.asString
+        }
 
     private fun JsonObject.requiredLong(key: String): Long =
         requireNotNull(optionalLong(key)) { "Missing proposal field: $key" }

@@ -1,6 +1,6 @@
 package me.kafuuneko.rpclient.libs.agent.runtime
 
-import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
+import me.kafuuneko.rpclient.libs.agent.tool.exactLongOrNull
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonObject
@@ -11,13 +11,13 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMContentBlock
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRepository
 import me.kafuuneko.rpclient.libs.regex.RegexScriptRuntime
+import me.kafuuneko.rpclient.libs.regex.ScopedRegexScript
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetRepository
 import me.kafuuneko.rpclient.libs.room.repository.UserPersonaRepository
-import me.kafuuneko.rpclient.libs.vector.VectorRecall
 
 /**
  * Agent 等待与重试的检查点编解码器。
@@ -107,8 +107,17 @@ class AgentCheckpointCodec(
      *
      * @param value 解密后的检查点载荷。
      * @return 本轮冻结的模型服务商主键。
+     * @throws IllegalArgumentException 服务商主键缺失或无法精确还原。
      */
-    fun providerId(value: JsonObject): Long = value["providerId"].asLong
+    fun providerId(value: JsonObject): Long =
+        requireNotNull(value["providerId"]?.exactLongOrNull()) { "Invalid checkpoint provider ID" }
+
+    /**
+     * 等待卡只需要知道当前是否正在重生成，无需为此加载完整会话。
+     * @param value 解密后的运行快照。
+     * @return 是否指定替换目标，异常目标也不能授权公开回答。
+     */
+    fun isReplacingMessage(value: JsonObject): Boolean = value.has("replacingId")
 
     /**
      * 用当前会话和模型配置重建检查点，拒绝不匹配的运行快照。
@@ -117,26 +126,58 @@ class AgentCheckpointCodec(
      * @param provider 本轮使用的模型服务配置。
      * @param conversation 当前单聊或群聊的唯一标识。
      * @return 可继续执行的运行检查点。
+     * @throws IllegalArgumentException 路由主键损坏或不属于当前服务商与会话。
+     * @throws AgentRuntimeException 服务目标或脚本配置已改变。
      */
     suspend fun decode(
         value: JsonObject,
         provider: LLMProvider,
         conversation: ConversationRef
     ): AgentRuntimeCheckpoint {
+        // 先核验影响路由和公开回答权限的主键，避免反序列化时截断。
+        require(providerId(value) == provider.id) { "Checkpoint provider mismatch" }
+        if (isReplacingMessage(value)) {
+            require(value["replacingId"].exactLongOrNull() != null) { "Invalid replacement message ID" }
+        }
         val saved = mJson.fromJson(value, SavedTurn::class.java)
-        require(saved.conversation == conversation.key && saved.providerId == provider.id)
-        if (!provider.isEnabled || destination(provider) != saved.destination) throw AgentRuntimeException(
-            "provider_changed"
+        require(saved.conversation == conversation.key) { "Checkpoint conversation mismatch" }
+        if (!provider.isEnabled || destination(provider) != saved.destination) {
+            throw AgentRuntimeException("provider_changed")
+        }
+        // 路由通过校验后才允许访问本地会话数据，并继续已冻结的调用批次。
+        return AgentRuntimeCheckpoint(
+            plan = restorePlan(saved, provider, conversation),
+            batches = saved.batches,
+            pending = saved.pending,
+            pendingStepId = saved.pendingStep,
+            pendingInstruction = saved.pendingInstruction,
         )
+    }
+
+    /**
+     * 重建发言者宏和脚本上下文，保留等待前实际发送的内容与工具契约。
+     * @param saved 已核实归属的运行快照。
+     * @param provider 服务目标未改变的当前模型配置。
+     * @param conversation 等待续跑的单聊或群聊。
+     * @return 已恢复生成输入与工具范围的执行计划。
+     * @throws AgentRuntimeException 当前脚本与本轮冻结的规则不一致。
+     */
+    private suspend fun restorePlan(
+        saved: SavedTurn,
+        provider: LLMProvider,
+        conversation: ConversationRef,
+    ): AgentTurnPlan {
         // 当前人物卡和会话覆盖共用普通聊天的宏构造器，群聊只恢复当前发言者的角色组。
-        val character = requireNotNull(mCharacters.getCharacterById(saved.characterId))
+        val character =
+            requireNotNull(mCharacters.getCharacterById(saved.characterId)) { "Missing character" }
         val persona = mPersonas.get(saved.personaId)
-        val group =
-            (conversation as? ConversationRef.Group)?.let { requireNotNull(mGroups.getSessionById(it.id)) }
+        val group = (conversation as? ConversationRef.Group)?.let {
+            requireNotNull(mGroups.getSessionById(it.id)) { "Missing group session" }
+        }
         val members = group?.let { mGroups.getMembers(it.id) }.orEmpty()
         // 公开回答沿用群聊公共宏，角色输出仍显式绑定本次发言人。
         val groupMacros = group?.let {
-            check(members.any { it.character.id == character.id })
+            check(members.any { it.character.id == character.id }) { "Missing group speaker" }
             GroupChatMacros(
                 group,
                 members,
@@ -144,8 +185,9 @@ class AgentCheckpointCodec(
             )
         }
         val macros = groupMacros?.forCharacter(character) ?: run {
-            val chat = requireNotNull(mChats.getSessionById(conversation.id))
-            check(chat.characterId == character.id)
+            val chat =
+                requireNotNull(mChats.getSessionById(conversation.id)) { "Missing chat session" }
+            check(chat.characterId == character.id) { "Chat character mismatch" }
             val user = persona.withOverrides(chat.userName, chat.userDescription)
             RegexScriptRuntime.macros(
                 user.name,
@@ -154,15 +196,12 @@ class AgentCheckpointCodec(
                 character.scenario
             )
         }
-        // 没有图片排版快照的旧检查点沿用占位符，不能因用户切换预设而改变工具输出。
+        // 图片说明关闭时保留占位符，恢复时不能因用户切换预设而改变工具输出。
         val templates = mPresets.getActiveSnapshot()
         val scripts = if (group == null) mRegex.chat(conversation.id, templates.presetId)
         else mRegex.group(conversation.id, character.id, templates.presetId)
-        if (saved.regexDigest != digest(
-                templates.presetId,
-                scripts
-            )
-        ) throw AgentRuntimeException("regex_changed")
+        val currentDigest = digest(templates.presetId, scripts)
+        if (saved.regexDigest != currentDigest) throw AgentRuntimeException("regex_changed")
         val layout = saved.imageLayout.orEmpty()
         val input = AgentTurnInput(
             conversation = conversation,
@@ -191,28 +230,21 @@ class AgentCheckpointCodec(
             streaming = saved.streaming,
             groupSchedule = saved.schedule,
             omittedItems = saved.omissions,
-            vectorRecall = saved.vectorRecall ?: VectorRecall(),
-            worldBookMatches = saved.worldBookMatches.orEmpty(),
-            worldBookNames = saved.worldBookNames.orEmpty(),
-            messageSources = saved.messageSources.orEmpty(),
+            vectorRecall = saved.vectorRecall,
+            worldBookMatches = saved.worldBookMatches,
+            worldBookNames = saved.worldBookNames,
+            messageSources = saved.messageSources,
             regexExecutions = saved.regexExecutions,
             regexErrors = saved.regexErrors,
         ).withEffectiveModel()
-        val plan = input.turnPlan(saved.prefixCount).copy(
+        return input.turnPlan(saved.prefixCount).copy(
             toolDigests = saved.contracts.associate { it.id to it.digest },
-            externalCandidates = saved.externalCandidates.orEmpty(),
+            externalCandidates = saved.externalCandidates,
             toolNames = saved.contracts.associate { it.name to it.id },
             search = saved.search,
             memory = saved.memory,
             rollbackRevisionLimit = saved.rollbackRevisionLimit,
             publicAnswerMacros = groupMacros?.forCharacter(),
-        )
-        return AgentRuntimeCheckpoint(
-            plan,
-            saved.batches,
-            saved.pending,
-            saved.pendingStep,
-            saved.pendingInstruction,
         )
     }
 

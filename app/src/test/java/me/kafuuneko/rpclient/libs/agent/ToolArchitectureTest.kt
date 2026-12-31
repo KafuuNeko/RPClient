@@ -81,7 +81,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 覆写、并发隔离、目录生命周期与历史检查点的高风险兼容回归。 */
+/** 工具覆写、并发隔离、目录生命周期与检查点恢复的回归测试。 */
 class ToolArchitectureTest {
     private val mContext = ToolExecutionContext(
         AgentExecutionToken(ConversationRef.Single(1), "run", "history", 0),
@@ -91,7 +91,7 @@ class ToolArchitectureTest {
         1
     )
 
-    /** 旧错误信封保持紧凑，带修正提示的结果在发送与回放时使用同一长度界限。 */
+    /** 错误信封省略空提示，带修正提示的结果在发送与回放时使用同一长度界限。 */
     @Test
     fun recoverableHintsAreOptionalAndBoundedOnReplay() {
         val error = ToolResult.RecoverableError("invalid_tool_arguments")
@@ -675,7 +675,7 @@ class ToolArchitectureTest {
         )
     }
 
-    /** 强类型提案编解码保持既有检查点字段兼容，并在反序列化后提供精确值相等语义。 */
+    /** 提案在检查点中往返后保持值相等，缺失的记忆引用不能变成新建操作。 */
     @Test
     fun localProposalCodecPreservesCheckpointsAndRejectsIncompleteReferences() {
         // 模拟 CheckpointCipher 使用 JsonParser 反序列化出的 LazilyParsedNumber 节点，验证强类型值语义一致。
@@ -706,22 +706,26 @@ class ToolArchitectureTest {
             JsonParser.parseString(LocalProposalCodec.encode(upsert).toString()).asJsonObject
         assertEquals(upsert, LocalProposalCodec.decode(reparsedUpsert))
 
-        // 兼容旧检查点中剧情变更使用 value_json 编码的写法，且正确处理空路径删除。
-        val legacySceneJson = JsonParser.parseString(
-            """{"operation":"update_scene_state","proposalId":"inv-3","expectedRevision":2,"sourceMessageId":0,"changes":[{"path":["location"],"value_json":"\"tower\""},{"path":["time"]}]}"""
-        ).asJsonObject
-        val decodedScene = LocalProposalCodec.decode(legacySceneJson) as SceneUpdateProposal
-        assertEquals(
-            SceneUpdateProposal(
-                proposalId = "inv-3",
-                expectedRevision = 2L,
-                changes = listOf(
-                    SceneStateChange(listOf("location"), JsonPrimitive("tower")),
-                    SceneStateChange(listOf("time"), null),
-                ),
-            ),
-            decodedScene,
+        // 工具允许传入编码文本，检查点仅保存解析后的值和删除操作。
+        val changes = JsonParser.parseString(
+            """[{"path":["location"],"value_json":"\"tower\""},{"path":["time"]}]"""
+        ).asJsonArray
+        val scene = SceneUpdateProposal(
+            proposalId = "inv-3",
+            expectedRevision = 2L,
+            changes = LocalProposalCodec.parseSceneChanges(changes),
         )
+        val savedScene = LocalProposalCodec.encode(scene)
+        val decodedScene = LocalProposalCodec.decode(savedScene) as SceneUpdateProposal
+        assertEquals(
+            listOf(
+                SceneStateChange(listOf("location"), JsonPrimitive("tower")),
+                SceneStateChange(listOf("time"), null),
+            ),
+            decodedScene.changes,
+        )
+        savedScene.add("changes", changes)
+        assertThrows(IllegalArgumentException::class.java) { LocalProposalCodec.decode(savedScene) }
 
         // 自定义提案往返时保留扩展字段，不把外框字段重复混入 payload。
         val custom = CustomProposal(

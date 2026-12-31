@@ -29,7 +29,7 @@ interface LocalProposalCommitSession {
     ): ProposalOutcome
 }
 
-/** 领域提案的对称生命周期，持久化的 operation 标识保持检查点兼容。 */
+/** 按持久化的操作标识把提案分派给对应领域的提交会话。 */
 interface LocalProposalHandler {
     val operations: Set<String>
 

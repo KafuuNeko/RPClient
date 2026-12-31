@@ -210,7 +210,13 @@ class MemoryWriteService(
         )
     }
 
-    /** 新建记忆时兼容当前会话表名与 0 版本，仍拒绝跨表、角色表和大于 0 的孤立版本。 */
+    /**
+     * 新建时允许模型回传当前会话表名和初始版本，拒绝跨表引用或孤立的非零版本。
+     * @param context 提供当前会话类型的授权上下文。
+     * @param table 调用方显式提供的目标表。
+     * @param revision 调用方声明的预期修订。
+     * @throws ToolPreparationException 目标表或修订不符合新建规则。
+     */
     private fun validateNewMemoryIdentity(
         context: ToolExecutionContext,
         table: String?,
@@ -302,14 +308,24 @@ class MemoryWriteService(
         val parent = proposals.filterIsInstance<MemoryProposal>().lastOrNull { proposal ->
             proposal !is MemoryProposal.Promote && proposal.target == target
         } ?: return null
-        val parentId = parent.proposalId.takeIf(String::isNotBlank)
-        if (parentId == null || visible?.proposalId != parentId) {
+        if (visible?.proposalId != parent.proposalId) {
             throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
         }
-        return parentId
+        return parent.proposalId
     }
 
-    /** 按操作类型构造对应的强类型记忆提案。 */
+    /**
+     * 根据规划结果构造可在最终回复事务内复核的记忆提案。
+     * @param operation 记忆操作类型。
+     * @param proposalId 用于同轮去重与依赖校验的调用标识。
+     * @param request 经校验的变更内容与可见范围。
+     * @param target 显式指定或去重后定位的记忆，新建时为空。
+     * @param expectedRevision 目标记忆的预览版本，与目标同时存在。
+     * @param evidence 绑定的来源消息，缺省时以最终回复为依据。
+     * @param rollbackSource 重生成前冻结的回滚依据。
+     * @param dependsOn 需要先成功提交的前序提案标识。
+     * @return 与操作类型对应的待提交提案。
+     */
     private fun buildProposal(
         operation: MemoryOperation,
         proposalId: String,
@@ -357,7 +373,12 @@ class MemoryWriteService(
         }
     }
 
-    /** 提升回执只标明复制来源，更新与作废才预报下一修订号。 */
+    /**
+     * 生成本轮预览回执，提升只标明复制来源，不改变原条目的修订。
+     * @param proposal 需要随最终回复提交的记忆提案。
+     * @param confirmation 需要显式授权时展示的确认请求。
+     * @return 供执行器暂存并在必要时等待用户确认的计划。
+     */
     private fun staged(
         proposal: MemoryProposal,
         confirmation: ToolResult.AwaitingUser? = null,
@@ -394,7 +415,14 @@ class MemoryWriteService(
         )
     }
 
-    /** 同轮重复提案直接复用，已保存同内容条目转换为带版本的幂等更新。 */
+    /**
+     * 优先复用同轮相同来源的提案，再在相同受众范围内查找已保存的条目。
+     * @param context 决定目标会话与发言者的上下文。
+     * @param request 尚未指定主键的新建请求。
+     * @param entries 当前可见的持久化条目。
+     * @param proposals 本轮已暂存的提案。
+     * @return 可直接复用的提案或需按版本更新的条目，未命中时为空。
+     */
     private fun findDuplicateOrExisting(
         context: ToolExecutionContext,
         request: ParsedMemoryRequest,

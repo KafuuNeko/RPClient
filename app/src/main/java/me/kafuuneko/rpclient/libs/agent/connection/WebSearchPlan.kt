@@ -1,6 +1,7 @@
 package me.kafuuneko.rpclient.libs.agent.connection
 
 import androidx.annotation.Keep
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import kotlinx.coroutines.currentCoroutineContext
@@ -128,16 +129,22 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
      * @return 已知来源的读写性质，尚未执行或无法确认来源时为空。
      */
     internal fun resolvedEffect(encodedResult: JsonObject): ToolEffect? {
-        if (!ToolResultCodec.isSuccess(encodedResult)) return null
-        val data = encodedResult["data"]?.takeIf { it.isJsonObject } ?: return null
+        val data = ToolResultCodec.successDataOrNull(encodedResult) ?: return null
         val source =
-            data.asJsonObject["source"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            data["source"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                 ?: return null
         val route = sources.firstOrNull { it.key == source.asString } ?: return null
         return if (route.read) ToolEffect.ReadOnly else ToolEffect.ExternalWrite
     }
 
-    /** 一次模型调用可对应多次串行读取，显式来源和续页不参与自动切换。 */
+    /**
+     * 按冻结的来源顺序执行搜索，显式来源和续页不参与自动切换。
+     * @param call 模型发起的聚合调用。
+     * @param base 用于校验聚合参数的基础定义。
+     * @param allowPrivateNetworkAccess 本轮允许的链接范围是否包含私有网络。
+     * @param dispatch 派发实际来源调用并记录回执。
+     * @return 带实际来源的资料页，或可恢复的请求错误。
+     */
     internal suspend fun execute(
         call: ToolCallRequest,
         base: AgentToolDefinition,
@@ -186,20 +193,9 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
                 (result.httpStatus == 429 || result.code == ToolErrorCode.HTTP_RATE_LIMITED)
             if (limited) session.cool(route.id)
             if (result is ToolResult.Success) {
-                val items = result.data.getAsJsonArray("items")
+                val items = HttpToolResultCodec.itemsOrNull(result)
                     ?: return ToolResult.RecoverableError(ToolErrorCode.HTTP_INVALID_RESPONSE)
-                // 保留原始下标，跳过无效链接时仍按上游的偏移续读。
-                val hits = items.mapIndexedNotNull { i, item ->
-                    if (item.isJsonObject) compactSearchHit(
-                        hit = item.asJsonObject,
-                        allowPrivateNetworkAccess = allowPrivateNetworkAccess
-                    )?.let {
-                        IndexedValue(
-                            index = i,
-                            value = it
-                        )
-                    } else null
-                }
+                val hits = compactHits(items, allowPrivateNetworkAccess)
                 val weak = source == null && offset == 0 && hits.isNotEmpty() &&
                     !matches(query = arguments["query"].asString, hits = hits.map { it.value })
                 val data = jsonObject("untrusted" to true, "source" to route.key)
@@ -226,6 +222,22 @@ data class WebSearchPlan(val name: String, val sources: List<Source>) {
             }
         }
         return fallback ?: last
+    }
+
+    /**
+     * 保留原始下标，跳过无效链接时仍按上游的偏移续读。
+     * @param items HTTP 映射得到的原始资料页。
+     * @param allowPrivateNetworkAccess 当前链接可见范围。
+     * @return 带有源页位置的可用命中项。
+     */
+    private fun compactHits(
+        items: JsonArray,
+        allowPrivateNetworkAccess: Boolean,
+    ): List<IndexedValue<JsonObject>> = items.mapIndexedNotNull { index, item ->
+        if (!item.isJsonObject) return@mapIndexedNotNull null
+        val hit = compactSearchHit(item.asJsonObject, allowPrivateNetworkAccess)
+            ?: return@mapIndexedNotNull null
+        IndexedValue(index, hit)
     }
 
     /** 词面匹配只用于决定是否再试一个来源，保留跨语言结果作为候选。 */

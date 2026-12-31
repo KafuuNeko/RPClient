@@ -265,18 +265,7 @@ class ToolExecutor(
         onDispatched: () -> Unit,
     ): ToolResult {
         val action = try {
-            val prepared = tool.handler.prepare(context = context, arguments = arguments)
-            // 重新准备仍要执行当前授权和可见性检查，但确认仅适用于原卡片绑定的强类型提案。
-            if (invocation.confirmationGranted && tool.definition.writesMemory && prepared is ToolAction.LocalWrite) {
-                val confirmed = mRuns.readCheckpoint(runId = token.runId, slot = invocation.id)
-                    ?.let { payload ->
-                        runCatching { ToolInvocationCheckpointCodec.decodeProposal(payload) }.getOrNull()
-                    }
-                if (confirmed == null || confirmed != prepared.stagedProposal) {
-                    throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
-                }
-            }
-            prepared
+            prepareAction(tool, invocation, context, arguments)
         } catch (error: ToolPreparationException) {
             // 准备失败也发布确定结果，恢复不能因后续状态变更把旧错误重新执行成写入。
             if (!tool.definition.isLocalRead) {
@@ -341,6 +330,37 @@ class ToolExecutor(
             stagedProposal = (action as? ToolAction.LocalWrite)?.stagedProposal,
             commit = commit
         )
+    }
+
+    /**
+     * 按当前授权准备工具，恢复确认时只允许执行原卡片绑定的记忆提案。
+     * @param tool 已解析的工具定义与处理器。
+     * @param invocation 本次调用及用户确认状态。
+     * @param context 当前会话的授权上下文。
+     * @param arguments 已校验的调用参数。
+     * @return 通过授权与确认复核的待派发动作。
+     * @throws ToolPreparationException 准备失败、确认依据缺失或提案已改变。
+     */
+    private suspend fun prepareAction(
+        tool: RegisteredAgentTool,
+        invocation: ToolInvocation,
+        context: ToolExecutionContext,
+        arguments: JsonObject,
+    ): ToolAction {
+        // 重新准备会按当前授权与可见范围校验，普通读取不需要访问确认快照。
+        val action = tool.handler.prepare(context = context, arguments = arguments)
+        if (!invocation.confirmationGranted || !tool.definition.writesMemory || action !is ToolAction.LocalWrite) {
+            return action
+        }
+        // 不能在提案缺失时把两次空值当作确认匹配。
+        val payload = mRuns.readCheckpoint(runId = invocation.runId, slot = invocation.id)
+        val confirmed = payload?.let {
+            runCatching { ToolInvocationCheckpointCodec.decodeProposal(it) }.getOrNull()
+        }
+        if (confirmed == null || confirmed != action.stagedProposal) {
+            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
+        }
+        return action
     }
 
     /**

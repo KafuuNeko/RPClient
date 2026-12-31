@@ -435,6 +435,7 @@ class WebToolsTest {
     }
 
     /** 续页从上游实际消费的位置开始，过滤掉的条目也占用偏移。 */
+    /** 损坏的资料页必须报告映射错误，合法页则按原始位置跳过不可用链接。 */
     @Test
     fun searchCursorSkipsInvalidLinks(): Unit = runBlocking(mSession) {
         val base = ToolConfigCodec.definition(
@@ -462,6 +463,15 @@ class WebToolsTest {
             definitionDigest = "digest",
             argumentsJson = args
         )
+        // 错误类型的条目集合不能抛出类型转换异常或制造空命中。
+        val invalid = plan.execute(call = call, base = base) {
+            ToolResult.Success(data = jsonObject("items" to "invalid"))
+        }
+        assertEquals(
+            ToolErrorCode.HTTP_INVALID_RESPONSE,
+            (invalid as ToolResult.RecoverableError).code
+        )
+        // 过滤掉不可用链接后仍按上游原始下标续读。
         val result = plan.execute(
             call = call,
             base = base
