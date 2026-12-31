@@ -124,6 +124,8 @@ internal data class LocatedMarkdownBlock(
     val sourceEnd: Int,
     val sourceText: MarkdownSourceText? = null,
     val listSources: List<LocatedMarkdownListItem> = emptyList(),
+    /** 引用子块沿用整章的原文坐标，供故事预览按叶节点切片。 */
+    val quoteChildren: List<LocatedMarkdownBlock> = emptyList(),
     val hasOpenFence: Boolean = false,
 )
 
@@ -276,7 +278,18 @@ internal object MarkdownParser {
     fun findImageSpans(source: String): List<MarkdownImageSpan> {
         if ("![" !in source) return emptyList()
         val lines = scanLines(source, offset = 0, checkCancelled = {})
-        val result = mutableListOf<MarkdownImageSpan>()
+        return buildList {
+            scanImageLines(source = source, lines = lines, quoteDepth = 0, result = this)
+        }
+    }
+
+    /** 对每层引用独立划分围栏，未闭合围栏只保护所在引用内的示例。 */
+    private fun scanImageLines(
+        source: String,
+        lines: List<SourceLine>,
+        quoteDepth: Int,
+        result: MutableList<MarkdownImageSpan>,
+    ) {
         var chunkStart = -1
         var chunkEnd = -1
 
@@ -312,6 +325,14 @@ internal object MarkdownParser {
                     if (index < lines.size) index += 1
                 }
 
+                quoteDepth < MAX_QUOTE_NESTING && line.text.trimStart().startsWith(">") -> {
+                    flushChunk()
+                    // 剥离引用前缀判断语法，图片替换仍使用原文的绝对下标。
+                    val quoted = readQuoteLines(lines, index) {}
+                    scanImageLines(source, quoted, quoteDepth + 1, result)
+                    index += quoted.size
+                }
+
                 line.text.isBlank() -> {
                     flushChunk()
                     index += 1
@@ -325,7 +346,6 @@ internal object MarkdownParser {
             }
         }
         flushChunk()
-        return result
     }
 
     /** 在单个非围栏文本块内从左到右扫描图片语法，跳过反斜杠转义与成对行内代码。 */
@@ -387,9 +407,8 @@ internal object MarkdownParser {
         sourceOffset: Int = 0,
         checkCancelled: () -> Unit = {},
     ): List<LocatedMarkdownBlock> =
-        parseLocatedBlocks(
-            source = source,
-            sourceOffset = sourceOffset,
+        parseBlockLines(
+            lines = scanLines(source, sourceOffset, checkCancelled),
             checkCancelled = checkCancelled,
             nestingDepth = 0,
             quoteDepth = 0,
@@ -399,21 +418,18 @@ internal object MarkdownParser {
      * 按块级起点解析 Markdown，并保留每个块在完整原文中的位置。
      * - 围栏优先于普通段落，折叠块与引用块递归解析时继承取消检查并限制嵌套深度。
      *
-     * @param source 当前待解析的文本片段。
-     * @param sourceOffset 片段起点在完整原文中的偏移。
+     * @param lines 已定位的源行，闭合标签后还有正文时就地更新剩余行。
      * @param checkCancelled 长文本扫描期间的取消检查。
      * @param nestingDepth 当前折叠块的嵌套深度。
      * @param quoteDepth 当前引用块的嵌套深度。
      * @return 按原文顺序排列的文本块及其位置。
      */
-    private fun parseLocatedBlocks(
-        source: String,
-        sourceOffset: Int,
+    private fun parseBlockLines(
+        lines: MutableList<SourceLine>,
         checkCancelled: () -> Unit,
         nestingDepth: Int,
         quoteDepth: Int,
     ): List<LocatedMarkdownBlock> {
-        val lines = scanLines(source, sourceOffset, checkCancelled)
         val blocks = mutableListOf<LocatedMarkdownBlock>()
         var index = 0
         while (index < lines.size) {
@@ -468,10 +484,11 @@ internal object MarkdownParser {
             }
             blocks += LocatedMarkdownBlock(
                 block = parsed.block,
-                sourceStart = lines[index].start,
+                sourceStart = lines[index].blockStart,
                 sourceEnd = parsed.endOffset ?: lines[parsed.nextIndex - 1].end,
                 sourceText = parsed.sourceText,
                 listSources = parsed.listSources,
+                quoteChildren = parsed.quoteChildren,
                 hasOpenFence = parsed.hasOpenFence,
             )
             index = parsed.nextIndex
@@ -879,9 +896,8 @@ internal object MarkdownParser {
         }
         // 开放块仍可预览，下一次故事增量到达时必须重解析。
         val (summary, content) = title.extract(body.toString())
-        val children = parseLocatedBlocks(
-            source = content,
-            sourceOffset = 0,
+        val children = parseBlockLines(
+            lines = scanLines(content, offset = 0, checkCancelled = checkCancelled),
             checkCancelled = checkCancelled,
             nestingDepth = nestingDepth + 1,
             quoteDepth = quoteDepth,
@@ -969,7 +985,8 @@ internal object MarkdownParser {
      * @return 围栏元数据，非围栏行返回 null。
      */
     private fun parseOpeningCodeFence(line: String): CodeFenceOpen? {
-        val trimmed = line.trimStart(' ', '\t')
+        // 导入的中文正文可能使用全角空格缩进，起止围栏均沿用旧版起始行的宽空白规则。
+        val trimmed = line.trimStart()
         val marker = trimmed.firstOrNull() ?: return null
         if (marker != '`' && marker != '~') return null
         val length = trimmed.takeWhile { it == marker }.length
@@ -988,9 +1005,35 @@ internal object MarkdownParser {
         marker: Char,
         minimumFenceLength: Int,
     ): Boolean {
-        val trimmed = line.trimStart(' ', '\t')
+        val trimmed = line.trimStart()
         val closingLength = trimmed.takeWhile { it == marker }.length
         return closingLength >= minimumFenceLength && trimmed.drop(closingLength).isBlank()
+    }
+
+    /**
+     * 读取连续的引用行，显示解析与图片扫描共用引用边界。
+     *
+     * @param lines 当前层源行。
+     * @param startIndex 首个引用行下标。
+     * @param checkCancelled 每次读行前检查长文解析是否取消。
+     * @return 剥去一层引用前缀并保留原文坐标的行。
+     */
+    private fun readQuoteLines(
+        lines: List<SourceLine>,
+        startIndex: Int,
+        checkCancelled: () -> Unit,
+    ): MutableList<SourceLine> {
+        val quoted = mutableListOf<SourceLine>()
+        for (index in startIndex until lines.size) {
+            checkCancelled()
+            val line = lines[index]
+            val marker = line.text.indexOfFirst { !it.isWhitespace() }
+            if (marker < 0 || line.text[marker] != '>') break
+            // 只移除标记和一个可选空格，其余缩进交给下一层列表或代码块。
+            val prefix = if (line.text.getOrNull(marker + 1) == ' ') marker + 2 else marker + 1
+            quoted += line.copy(text = line.text.substring(prefix), start = line.start + prefix)
+        }
+        return quoted
     }
 
     /**
@@ -1012,31 +1055,19 @@ internal object MarkdownParser {
         quoteDepth: Int,
         checkCancelled: () -> Unit,
     ): ParsedBlock {
-        // 逐行识别引用边界并响应取消，首个非引用行留给后续块解析。
+        // 子块直接消费带偏移的引用行，避免拼接后重新扫描丢失引用前缀及 CRLF 的宽度。
+        val quoted = readQuoteLines(lines, startIndex, checkCancelled)
+        val nextIndex = startIndex + quoted.size
         val text = SourceTextBuilder()
-        var index = startIndex
-        while (index < lines.size) {
+        for (line in quoted) {
             checkCancelled()
-            val line = lines[index]
-            val quote = line.text.trimStart()
-            if (!quote.startsWith(">")) break
-            // 按 CommonMark 规则剥离 `>` 和至多一个空格，保留子块缩进。
-            val afterMarker = line.text.length - quote.length + 1
-            val contentStart = if (line.text.getOrNull(afterMarker) == ' ') {
-                afterMarker + 1
-            } else {
-                afterMarker
-            }
-            text.appendLine(line, start = contentStart)
-            index++
+            text.appendLine(line)
         }
-        val rawSource = text.build(trim = false)
         val trimmedSource = text.build(trim = true)
         // 深度上限内探测内部块级结构，仅存在嵌套块或多段时升级为结构化引用。
         if (quoteDepth < MAX_QUOTE_NESTING && trimmedSource.text.isNotEmpty()) {
-            val locatedChildren = parseLocatedBlocks(
-                source = rawSource.text,
-                sourceOffset = 0,
+            val locatedChildren = parseBlockLines(
+                lines = quoted,
                 checkCancelled = checkCancelled,
                 nestingDepth = nestingDepth,
                 quoteDepth = quoteDepth + 1,
@@ -1047,12 +1078,13 @@ internal object MarkdownParser {
             if (hasStructuredChildren) {
                 return ParsedBlock(
                     block = MarkdownBlock.Quote(trimmedSource.text, children),
-                    nextIndex = index,
+                    nextIndex = nextIndex,
+                    quoteChildren = locatedChildren,
                     hasOpenFence = locatedChildren.any { it.hasOpenFence },
                 )
             }
         }
-        return ParsedBlock(MarkdownBlock.Quote(trimmedSource.text), index, trimmedSource)
+        return ParsedBlock(MarkdownBlock.Quote(trimmedSource.text), nextIndex, trimmedSource)
     }
 
     private fun parseListBlock(
@@ -1084,7 +1116,7 @@ internal object MarkdownParser {
                 indentLevel = (indent / 2).toInt(),
                 checked = task?.let { it.groupValues[1] != " " },
             )
-            sources += LocatedMarkdownListItem(line.start, line.end, content)
+            sources += LocatedMarkdownListItem(line.blockStart, line.end, content)
             index++
         }
         return ParsedBlock(MarkdownBlock.ListBlock(items), index, listSources = sources)
@@ -1379,7 +1411,7 @@ internal object MarkdownParser {
     /**
      * 识别 GFM 扩展自动链接，正文里直接写出的 `http(s)://` 与 `www.` 地址同样可点击。
      * - 前一个字符为 ASCII 字母、数字或其他地址符号时不识别，避免截取单词或路径的中间片段；中文紧贴地址时仍可识别。
-     * - 地址延伸到空白、`<` 或非 ASCII 字符为止，紧随其后的中文标点不会并入链接。
+     * - 遇到空白、`<`、反斜杠、非 ASCII 字符或完整的相邻链接时停止。
      * - 去除末尾句读符号与多出的右括号，与 GFM 的尾部处理一致。
      *
      * @param source 待解析的行内文本。
@@ -1400,9 +1432,15 @@ internal object MarkdownParser {
         val isHttp = source.startsWith("http://", startIndex, ignoreCase = true)
             || source.startsWith("https://", startIndex, ignoreCase = true)
         if (!isWww && !isHttp) return null
-        // 先取连续的可见 ASCII 字符，再裁掉不属于地址的尾部符号。
+        // 反斜杠交给行内转义和硬换行处理，避免 URL 规范化把它改成路径分隔符。
         var end = startIndex
-        while (end < source.length && source[end] in '!'..'~' && source[end] != '<') end++
+        while (end < source.length) {
+            val char = source[end]
+            if (char !in '!'..'~' || char == '<' || char == '\\') break
+            // 只在后接完整链接时断开，保留 IPv6 地址和查询参数中的方括号。
+            if (char == '[' && parseLink(source, end) != null) break
+            end++
+        }
         end = trimBareUrlEnd(source, startIndex, end)
         val text = source.substring(startIndex, end)
         if (isWww && text.length <= "www.".length) return null
@@ -1597,7 +1635,13 @@ internal object MarkdownParser {
         return mUnorderedListRegex.matches(this) || mOrderedListRegex.matches(this)
     }
 
-    private data class SourceLine(val text: String, val start: Int, val end: Int) {
+    private data class SourceLine(
+        val text: String,
+        val start: Int,
+        val end: Int,
+        /** 引用内的块定位包含前缀，正文映射则从去掉前缀的 [start] 开始。 */
+        val blockStart: Int = start,
+    ) {
         /**
          * 截取源行的有效内容并保留原文位置。
          *
@@ -1668,6 +1712,7 @@ internal object MarkdownParser {
         val nextIndex: Int,
         val sourceText: MarkdownSourceText? = null,
         val listSources: List<LocatedMarkdownListItem> = emptyList(),
+        val quoteChildren: List<LocatedMarkdownBlock> = emptyList(),
         val hasOpenFence: Boolean = false,
         val endOffset: Int? = null,
     )

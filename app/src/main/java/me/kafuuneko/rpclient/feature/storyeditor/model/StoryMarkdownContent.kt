@@ -17,7 +17,16 @@ internal data class StoryMarkdownItem(
     val fullCodeText: String? = null,
     val showCodeHeader: Boolean = true,
     val inlineContent: List<MarkdownInline>? = null,
+    /** 由外到内各层引用的原文起点，用于区分同一引用的分片和相邻的独立引用。 */
+    val quotePath: List<Int> = emptyList(),
 ) {
+    /** 仅当前缀路径相同时，相邻展示项才能共用这一层引用外框。 */
+    fun sharedQuoteDepth(other: StoryMarkdownItem?): Int {
+        if (other == null) return 0
+        return quotePath.indices.firstOrNull { quotePath[it] != other.quotePath.getOrNull(it) }
+            ?: quotePath.size
+    }
+
     /**
      * 将整章的高亮范围裁剪为本项的局部原文范围。
      *
@@ -164,13 +173,21 @@ private fun Char?.isLineBreak(): Boolean = this == '\n' || this == '\r'
 /**
  * 将带原文位置的 Markdown 块转换成故事预览列表条目。
  * @param checkCancelled 分段时检查当前解析任务是否取消。
+ * @param quotePath 当前块所属的外层引用路径，同一层的分片共用路径。
  * @return 保留原文范围、可用于滚动和定位的预览条目。
  */
-private fun LocatedMarkdownBlock.toStoryItems(checkCancelled: () -> Unit): List<StoryMarkdownItem> {
+private fun LocatedMarkdownBlock.toStoryItems(
+    checkCancelled: () -> Unit,
+    quotePath: List<Int> = emptyList(),
+): List<StoryMarkdownItem> {
     val currentBlock = block
-    // 折叠状态和子树共享同一个展示项，不能按正文长度拆开。
-    if (currentBlock is MarkdownBlock.Details) {
-        return listOf(StoryMarkdownItem(currentBlock, sourceStart, sourceEnd))
+    // 只拆展示项，增量解析仍以完整引用为单位，避免后续追加改变引用边界时留下旧分片。
+    if (quoteChildren.isNotEmpty()) {
+        val childPath = quotePath + sourceStart
+        return quoteChildren.flatMap { child ->
+            checkCancelled()
+            child.toStoryItems(checkCancelled, childPath)
+        }
     }
     // 列表项分别切分，保留各项原文位置，标记只显示在首段。
     if (currentBlock is MarkdownBlock.ListBlock) {
@@ -179,18 +196,28 @@ private fun LocatedMarkdownBlock.toStoryItems(checkCancelled: () -> Unit): List<
             source.sourceText.toItems(
                 source.sourceStart,
                 source.sourceEnd,
+                quotePath,
                 checkCancelled
             ) { text, first ->
                 MarkdownBlock.ListBlock(listOf(item.withText(text, first)))
             }
         }
     }
-    // 其余文本块沿用原样式分段，无法按原文映射切分的块作为单项保留。
-    val textSource =
-        sourceText ?: return listOf(StoryMarkdownItem(currentBlock, sourceStart, sourceEnd))
-    return textSource.toItems(
+    // 折叠状态和子树共享同一个展示项，无法按原文映射切分的块也作为单项保留。
+    if (currentBlock is MarkdownBlock.Details || sourceText == null) {
+        return listOf(
+            StoryMarkdownItem(
+                currentBlock,
+                sourceStart,
+                sourceEnd,
+                quotePath = quotePath
+            )
+        )
+    }
+    return sourceText.toItems(
         sourceStart,
         sourceEnd,
+        quotePath,
         checkCancelled,
         (currentBlock as? MarkdownBlock.Code)?.content
     ) { text, _ ->
@@ -215,12 +242,22 @@ private fun MarkdownListItem.withText(text: String, first: Boolean): MarkdownLis
 private fun MarkdownSourceText.toItems(
     sourceStart: Int,
     sourceEnd: Int,
+    quotePath: List<Int>,
     checkCancelled: () -> Unit,
     fullCode: String? = null,
     block: (text: String, first: Boolean) -> MarkdownBlock,
 ): List<StoryMarkdownItem> {
     if (text.length <= MAX_ITEM_CHARACTERS && text.count { it == '\n' } < MAX_ITEM_LINES) {
-        return listOf(StoryMarkdownItem(block(text, true), sourceStart, sourceEnd, this, fullCode))
+        return listOf(
+            StoryMarkdownItem(
+                block(text, true),
+                sourceStart,
+                sourceEnd,
+                this,
+                fullCode,
+                quotePath = quotePath
+            )
+        )
     }
     val inline = if (fullCode == null && text.mayContainInlineMarkdown()) {
         compileStoryInline(this, checkCancelled)
@@ -247,6 +284,7 @@ private fun MarkdownSourceText.toItems(
             fullCodeText = fullCode.takeIf { first },
             showCodeHeader = first,
             inlineContent = inline?.slice(start, end),
+            quotePath = quotePath,
         )
         start = end
     } while (start < visual.text.length)

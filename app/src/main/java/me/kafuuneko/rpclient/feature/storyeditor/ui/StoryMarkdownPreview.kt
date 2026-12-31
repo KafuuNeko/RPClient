@@ -4,8 +4,10 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -50,6 +52,7 @@ import me.kafuuneko.rpclient.feature.storyeditor.model.StoryMarkdownContent
 import me.kafuuneko.rpclient.libs.media.MarkdownImageTarget
 import me.kafuuneko.rpclient.ui.dialog.MarkdownImageViewerDialog
 import me.kafuuneko.rpclient.ui.widgets.MarkdownBlockContent
+import me.kafuuneko.rpclient.ui.widgets.MarkdownQuoteFrame
 import me.kafuuneko.rpclient.ui.widgets.draggableLazyListScrollIndicator
 
 /**
@@ -230,7 +233,6 @@ private fun StoryMarkdownList(
                     )
                     .padding(end = 40.dp),
                 state = scroll,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 itemsIndexed(
                     items = items,
@@ -239,17 +241,26 @@ private fun StoryMarkdownList(
                 ) { index, item ->
                     val highlight =
                         if (index in indices && range != null) item.localHighlight(range) else emptyList()
-                    MarkdownBlockContent(
-                        block = item.block,
-                        isUser = false,
-                        highlightedSourceRanges = if (item.inlineContent == null) highlight else emptyList(),
-                        highlightedRanges = if (item.inlineContent != null) highlight else emptyList(),
-                        inlineContent = item.inlineContent,
-                        fullCodeText = item.fullCodeText,
-                        showCodeHeader = item.showCodeHeader,
-                        onCopyCodeBlock = onCopyCodeBlock,
-                        onRemoteImageClick = onRemoteImageClick,
-                    )
+                    // 同一引用内部的间隔由外框绘制，避免分片之间露出页面底色。
+                    val sharedAbove = item.sharedQuoteDepth(items.getOrNull(index - 1))
+                    if (index > 0 && sharedAbove == 0) Spacer(Modifier.height(16.dp))
+                    MarkdownQuoteFrame(
+                        depth = item.quotePath.size,
+                        sharedAbove = sharedAbove,
+                        sharedBelow = item.sharedQuoteDepth(items.getOrNull(index + 1)),
+                    ) {
+                        MarkdownBlockContent(
+                            block = item.block,
+                            isUser = false,
+                            highlightedSourceRanges = if (item.inlineContent == null) highlight else emptyList(),
+                            highlightedRanges = if (item.inlineContent != null) highlight else emptyList(),
+                            inlineContent = item.inlineContent,
+                            fullCodeText = item.fullCodeText,
+                            showCodeHeader = item.showCodeHeader,
+                            onCopyCodeBlock = onCopyCodeBlock,
+                            onRemoteImageClick = onRemoteImageClick,
+                        )
+                    }
                 }
             }
         }

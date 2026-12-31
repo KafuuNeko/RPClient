@@ -164,6 +164,33 @@ class PromptLocalImageResolverTest {
         )
     }
 
+    /** 引用中的示例保持原样，离开内层引用后只展开真实图片，原文偏移包含引用标记和换行。 */
+    @Test
+    fun quotedCodeDoesNotConsumeAttachmentOrHideLaterReferences() {
+        val attachment = image(uuid = "u1", hash = hashA)
+        val reference = "![](rpclient://image/$hashA)"
+        val sample = "> ~~~md\r\n> $reference\r\n> ~~~~\r\n" +
+            "> > ```md\r\n> > $reference\r\n> > ````\r\n" +
+            "> > ~~~\r\n> > $reference"
+        val prefix = "$sample\r\n> 实图："
+        val content = prefix + reference + "\r\n后文"
+
+        // 末尾未闭合的内层围栏不得吞掉外层图片，也不能让示例抢占首次发送的位置。
+        val result = PromptLocalImageResolver.resolve(content, listOf(attachment))
+        assertEquals(
+            listOf(
+                LLMContentBlock.Text(prefix),
+                LLMContentBlock.Image(attachment),
+                LLMContentBlock.Text("后文"),
+            ),
+            result.blocks,
+        )
+        assertEquals(
+            "$prefix[Image 1]\r\n后文",
+            PromptLocalImageResolver.replaceLocalImagesWithPlaceholders(content, listOf(hashA)),
+        )
+    }
+
     @Test
     fun finalizerInterleavesImagesAndSanitizesBrokenRefsInAllModesAndIncrementalPath() {
         val imgA = image(uuid = "u1", hash = hashA)

@@ -656,6 +656,25 @@ class MarkdownParserTest {
         )
     }
 
+    /** 紧邻的网址、来源链接与硬换行独立解析，路径和索引均不能串入下一段标记。 */
+    @Test
+    fun bareUrlStopsBeforeLinkAndHardBreakWithoutSplittingAddressBrackets() {
+        val page = "https://example.org/doc"
+        val citation = "$page[1](https://source.org)"
+        val next = "https://[::1]/search?tags[]=md"
+        val source = "$citation\n$page\\\n$next"
+        val parts = MarkdownParser.parseInline(source)
+
+        // 同时检查点击目标和显示投影，防止只修饰文字却仍然跳往错误地址。
+        assertEquals(
+            listOf(page, "https://source.org/", page, next),
+            parts.filterIsInstance<MarkdownInline.Link>().map { it.url },
+        )
+        assertEquals("${page}1\n$page\n$next", SearchTextCodec.project(source))
+        val image = MarkdownParser.parseInline("$page![图](https://example.org/pic)")
+        assertEquals(MarkdownInline.Image("图", "https://example.org/pic"), image.last())
+    }
+
     /** `<br>` 与行尾反斜杠渲染为换行，可见坐标仍按每个换行占一个字符映射。 */
     @Test
     fun lineBreakTagsAndTrailingBackslashRenderAsNewlines() {
@@ -751,6 +770,21 @@ class MarkdownParserTest {
             "<details><summary>示例</summary>\n~~~\n</details>\n~~~\n</details>",
         ).single() as MarkdownBlock.Details
         assertEquals("</details>", (details.children.single() as MarkdownBlock.Code).content)
+    }
+
+    /** 中文缩进的围栏仍保护示例图片，紧随的正文和真实图片不会落入代码块。 */
+    @Test
+    fun fullWidthIndentIsAcceptedOnEitherEndOfCodeFence() {
+        val example = "![示例](https://example.org/demo.png)"
+        val actual = "![正文](https://example.org/photo.png)"
+        for (fence in listOf("```", "~~~")) {
+            val source = "前言\n　　${fence}md\n$example\n　$fence\n后文\n$actual"
+            val blocks = MarkdownParser.parseBlocks(source)
+            assertEquals(MarkdownBlock.Code("md", example), blocks[1])
+            assertEquals(MarkdownBlock.Paragraph("后文"), blocks[2])
+            val span = MarkdownParser.findImageSpans(source).single()
+            assertEquals(actual, source.substring(span.start, span.endExclusive))
+        }
     }
 
     /** 行内代码不将反斜杠视为转义，闭合反引号长度严格匹配，未闭合反引号组整段按字面保留。 */

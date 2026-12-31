@@ -286,7 +286,7 @@ internal fun MarkdownBlockContent(
     val blockColor = if (isUser) {
         textColor.copy(alpha = 0.12f * LocalPageBubbleOpacity.current)
     } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f * LocalPageBubbleOpacity.current)
+        markdownBlockBackground()
     }
     // 按块类型保留排版；长块分片沿用传入的行内节点、原文高亮和完整复制内容。
     when (block) {
@@ -1223,12 +1223,12 @@ private fun AnnotatedString.withHighlightRanges(
     }
 }
 
-/**
- * 渲染 Markdown 引用块，左侧强调竖条随内容实际高度伸缩并支持内部嵌套块级结构。
- *
- * - 使用 `drawBehind` 绘制圆角竖条，避免 `IntrinsicSize` 与子图片或约束布局冲突；
- * - 含子块时按与折叠块一致的路径递归渲染并透传高亮与代码块复制回调。
- */
+/** 故事预览和非用户消息共用相同的块级背景。 */
+@Composable
+private fun markdownBlockBackground(): Color =
+    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f * LocalPageBubbleOpacity.current)
+
+/** 含子块时按折叠块相同的路径递归渲染，透传高亮与代码块复制回调。 */
 @Composable
 private fun MarkdownQuoteBlock(
     block: MarkdownBlock.Quote,
@@ -1248,26 +1248,101 @@ private fun MarkdownQuoteBlock(
     onRemoteImageClick: ((MarkdownImageTarget.RemoteUrl, String) -> Unit)? = null,
     onImageMeasured: ((String, MessageImageSize) -> Unit)? = null,
 ) {
+    MarkdownQuoteFrame(depth = 1, color = color, backgroundColor = backgroundColor) {
+        if (block.children.isEmpty()) {
+            MarkdownInlineText(
+                modifier = Modifier.fillMaxWidth(),
+                content = block.content,
+                color = color,
+                narrationColor = narrationColor,
+                linkColor = linkColor,
+                strongColor = strongColor,
+                highlightedRanges = highlightedRanges,
+                highlightedSourceRanges = highlightedSourceRanges,
+                inlineContent = inlineContent,
+                style = MaterialTheme.typography.bodyMedium,
+                localImageUuidsByHash = localImageUuidsByHash,
+                onLocalImageClick = onLocalImageClick,
+                onRemoteImageClick = onRemoteImageClick,
+                onImageMeasured = onImageMeasured,
+            )
+        } else {
+            // 结构化引用按子块路径分发高亮，复用与折叠块一致的递归渲染。
+            val childrenByIndex = nestedRanges.groupBy { it.childPath.first() }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                block.children.forEachIndexed { index, child ->
+                    HighlightedBlock(
+                        block = child,
+                        isUser = isUser,
+                        ranges = childrenByIndex[index].orEmpty()
+                            .map { it.copy(childPath = it.childPath.drop(1)) },
+                        onCopyCodeBlock = onCopyCodeBlock,
+                        localImageUuidsByHash = localImageUuidsByHash,
+                        onLocalImageClick = onLocalImageClick,
+                        onRemoteImageClick = onRemoteImageClick,
+                        onImageMeasured = onImageMeasured,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 为聊天引用和故事分片绘制相同的引用外框，故事列表只组合可见的叶节点。
+ *
+ * @param depth 解析器限定的外层引用数，普通正文为零。
+ * @param sharedAbove 与上一展示项共用的外层引用数。
+ * @param sharedBelow 与下一展示项共用的外层引用数。
+ * @param color 当前正文颜色。
+ * @param backgroundColor 引用底色。
+ * @param content 已完成定位和切片的内容。
+ */
+@Composable
+internal fun MarkdownQuoteFrame(
+    depth: Int,
+    sharedAbove: Int = 0,
+    sharedBelow: Int = 0,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    backgroundColor: Color = markdownBlockBackground(),
+    content: @Composable () -> Unit,
+) {
+    if (depth <= 0) {
+        content()
+        return
+    }
+    // 同一引用跨惰性列表项时，接缝处不留圆角、边框和外部间隙。
+    val top = if (sharedAbove > 0) 0.dp else 12.dp
+    val bottom = if (sharedBelow > 0) 0.dp else 12.dp
+    val standalone = sharedAbove <= 0 && sharedBelow <= 0
     val accentColor = color.copy(alpha = 0.55f)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(top, top, bottom, bottom),
         color = backgroundColor,
-        border = BorderStroke(width = 0.5.dp, color = color.copy(alpha = 0.08f)),
+        border = if (standalone) BorderStroke(
+            width = 0.5.dp,
+            color = color.copy(alpha = 0.08f)
+        ) else null,
     ) {
-        // 竖条绘制在内容区起始侧并贴合完整内容高度，RTL 下自动镜像到右侧。
+        // 直接按内容高度绘制竖条，避免对图片做固有尺寸测量，RTL 下镜像到右侧。
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = if (sharedAbove > 0) 0.dp else 10.dp,
+                    bottom = if (sharedBelow > 0) 0.dp else 10.dp,
+                )
                 .drawBehind {
                     val barWidth = 3.5.dp.toPx()
-                    val barX = if (layoutDirection == LayoutDirection.Rtl) {
-                        size.width - barWidth
-                    } else {
-                        0f
-                    }
-                    val radius = barWidth / 2f
+                    val barX =
+                        if (layoutDirection == LayoutDirection.Rtl) size.width - barWidth else 0f
+                    val radius = if (standalone) barWidth / 2f else 0f
                     drawRoundRect(
                         color = accentColor,
                         topLeft = Offset(x = barX, y = 0f),
@@ -1275,47 +1350,17 @@ private fun MarkdownQuoteBlock(
                         cornerRadius = CornerRadius(x = radius, y = radius),
                     )
                 }
-                .padding(start = 13.5.dp),
+                // 只在最内侧共享层留一次段间距，竖线仍贯穿间距。
+                .padding(start = 13.5.dp, top = if (sharedAbove == 1) 8.dp else 0.dp),
         ) {
-            if (block.children.isEmpty()) {
-                MarkdownInlineText(
-                    modifier = Modifier.fillMaxWidth(),
-                    content = block.content,
-                    color = color,
-                    narrationColor = narrationColor,
-                    linkColor = linkColor,
-                    strongColor = strongColor,
-                    highlightedRanges = highlightedRanges,
-                    highlightedSourceRanges = highlightedSourceRanges,
-                    inlineContent = inlineContent,
-                    style = MaterialTheme.typography.bodyMedium,
-                    localImageUuidsByHash = localImageUuidsByHash,
-                    onLocalImageClick = onLocalImageClick,
-                    onRemoteImageClick = onRemoteImageClick,
-                    onImageMeasured = onImageMeasured,
-                )
-            } else {
-                // 结构化引用按子块路径分发高亮，复用与折叠块一致的递归渲染。
-                val childrenByIndex = nestedRanges.groupBy { it.childPath.first() }
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    block.children.forEachIndexed { index, child ->
-                        HighlightedBlock(
-                            block = child,
-                            isUser = isUser,
-                            ranges = childrenByIndex[index].orEmpty()
-                                .map { it.copy(childPath = it.childPath.drop(1)) },
-                            onCopyCodeBlock = onCopyCodeBlock,
-                            localImageUuidsByHash = localImageUuidsByHash,
-                            onLocalImageClick = onLocalImageClick,
-                            onRemoteImageClick = onRemoteImageClick,
-                            onImageMeasured = onImageMeasured,
-                        )
-                    }
-                }
-            }
+            MarkdownQuoteFrame(
+                depth = depth - 1,
+                sharedAbove = (sharedAbove - 1).coerceAtLeast(0),
+                sharedBelow = (sharedBelow - 1).coerceAtLeast(0),
+                color = color,
+                backgroundColor = backgroundColor,
+                content = content,
+            )
         }
     }
 }
@@ -1342,25 +1387,21 @@ private fun MarkdownListBlock(
                 modifier = Modifier.padding(start = LIST_INDENT_STEP * item.indentLevel),
                 verticalAlignment = Alignment.Top,
             ) {
-                // 按任务项、无序项、有序项与续段分片渲染对应标记，并保持嵌套层级与正文起始列对齐。
+                // 任务框只替代无序圆点，有序任务仍保留原文中的编号。
                 val checked = item.checked
                 when {
-                    checked != null -> MarkdownTaskCheckbox(
-                        checked = checked,
-                        checkedColor = linkColor,
-                        uncheckedColor = markerColor,
-                    )
-
-                    item.marker == "-" -> MarkdownUnorderedBullet(
-                        indentLevel = item.indentLevel,
-                        color = markerColor,
-                    )
-
                     item.marker.isEmpty() -> Spacer(
                         modifier = Modifier.width(
                             LIST_UNORDERED_MARKER_WIDTH
                         )
                     )
+
+                    item.marker == "-" -> if (checked == null) {
+                        MarkdownUnorderedBullet(
+                            indentLevel = item.indentLevel,
+                            color = markerColor,
+                        )
+                    }
 
                     else -> DisableSelection {
                         Text(
@@ -1374,6 +1415,13 @@ private fun MarkdownListBlock(
                             softWrap = false,
                         )
                     }
+                }
+                if (checked != null) {
+                    MarkdownTaskCheckbox(
+                        checked = checked,
+                        checkedColor = linkColor,
+                        uncheckedColor = markerColor,
+                    )
                 }
                 MarkdownInlineText(
                     modifier = Modifier.weight(1f),

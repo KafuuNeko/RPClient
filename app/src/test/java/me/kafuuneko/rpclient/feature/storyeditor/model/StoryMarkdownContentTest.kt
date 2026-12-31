@@ -151,6 +151,65 @@ class StoryMarkdownContentTest {
         assertEquals(MarkdownBlock.Paragraph("next"), full.items.last().block)
     }
 
+    /** 嵌套引用的任务跨片后，编辑范围仍按整章偏移映射，流式追加与全文解析一致。 */
+    @Test
+    fun quotedTaskPreservesSourceAndHighlightAcrossStreamingSlices() {
+        val base = "前文\r\n\r\n> 标题\r\n>\r\n> > 12. [x] **"
+        val suffix = "甲".repeat(2_047) + "😀结尾**\r\n> 下一段"
+        val source = base + suffix
+        val token = Any()
+        val initial = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, base)) {}
+        val partial = initial.append(StoryStreamingTail(token, base.length, suffix.take(300))) {}
+        val preview = partial.append(StoryStreamingTail(token, base.length, suffix)) {}
+        assertEquals(
+            StoryMarkdownContent.parse(StoryDraftSnapshot(1L, source)) {}.items,
+            preview.items
+        )
+
+        // 原文定位保留各层前缀，分片避开代理对，续段沿用加粗样式且不重复任务标记。
+        val first = preview.items[preview.indexAt(base.length)]
+        val start = source.indexOf("😀")
+        val last = preview.items[preview.indexAt(start)]
+        assertEquals(source.indexOf("> >"), first.sourceStart)
+        assertEquals(2, last.sharedQuoteDepth(first))
+        assertEquals(start, last.sourceStart)
+        assertEquals(listOf(0..1), last.localHighlight(StoryEditedTextRange(start, start + 2)))
+        assertTrue(last.inlineContent?.single() is MarkdownInline.Strong)
+        val original = (first.block as MarkdownBlock.ListBlock).items.single()
+        val continuation = (last.block as MarkdownBlock.ListBlock).items.single()
+        assertEquals("12.", original.marker)
+        assertEquals(true, original.checked)
+        assertEquals("", continuation.marker)
+        assertEquals(null, continuation.checked)
+        assertEquals(1, preview.items.last().sharedQuoteDepth(last))
+        assertEquals(preview.items.size, preview.items.distinctBy { it.sourceStart }.size)
+    }
+
+    /** 多段引用中的相同文字按位置高亮，长代码仅首片提供完整复制内容。 */
+    @Test
+    fun quotedParagraphsAndCodeRetainDistinctLocations() {
+        val code = (1..70).joinToString("\n") { "line $it" }
+        val source = "> 重复\n\n> 重复\n> ~~~text\n" + code.prependIndent("> ") + "\n> ~~~"
+        val preview = StoryMarkdownContent.parse(StoryDraftSnapshot(1L, source)) {}
+        val start = source.lastIndexOf("重复")
+        val range = StoryEditedTextRange(start, start + 2)
+        assertTrue(preview.items.first().localHighlight(range).isEmpty())
+        assertEquals(listOf(0..1), preview.items[preview.indexAt(start)].localHighlight(range))
+
+        // 引用前缀不得进入被复制的代码，滚动和高亮仍使用含前缀的原始位置。
+        val slices = preview.items.filter { it.block is MarkdownBlock.Code }
+        assertTrue(slices.size > 1)
+        val second = preview.items[preview.indexAt(start)]
+        assertEquals(0, second.sharedQuoteDepth(preview.items.first()))
+        assertEquals(1, second.sharedQuoteDepth(slices.first()))
+        assertEquals(code, slices.first().fullCodeText)
+        assertTrue(slices.drop(1).none { it.showCodeHeader || it.fullCodeText != null })
+        val offset = source.indexOf("line 70")
+        val item = preview.items[preview.indexAt(offset)]
+        val local = item.localHighlight(StoryEditedTextRange(offset, offset + 7)).single()
+        assertEquals("line 70", (item.block as MarkdownBlock.Code).content.substring(local))
+    }
+
     /** 长段落中的裸网址与 `<br>` 不被分片切断，长任务列表项只在首段显示复选框。 */
     @Test
     fun longStorySlicesPreserveBareUrlsLineBreaksAndTaskCheckbox() {
