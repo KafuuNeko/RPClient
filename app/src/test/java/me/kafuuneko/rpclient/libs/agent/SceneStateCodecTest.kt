@@ -5,8 +5,11 @@ import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateCodec
+import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.ScenePreviewState
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCodec
+import me.kafuuneko.rpclient.libs.prompt.tool.SceneToolPrompts
 import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -14,6 +17,27 @@ import org.junit.Test
 
 /** 验证剧情增量不能把受约束的固定域退化为任意整段 JSON。 */
 class SceneStateCodecTest {
+    /** 同一批变更中的原生空值与编码空值都删除字段，带引号的文本仍须原样写入。 */
+    @Test
+    fun sceneUpdatesDistinguishEncodedNullFromLiteralText() {
+        // 经真实工具契约解析，避免只验证手工构造的剧情增量。
+        val arguments = ToolInputParser.parse(
+            raw = """
+                {"changes":[
+                    {"path":["location"],"value_json":"null"},
+                    {"path":["time"],"value":null},
+                    {"path":["custom","note"],"value_json":"\"null\""}
+                ]}
+            """.trimIndent(),
+            schema = SceneToolPrompts.UpdateSceneState.parameters,
+        )
+        val changes = LocalProposalCodec.parseSceneChanges(arguments.getAsJsonArray("changes"))
+
+        // 两个固定域都应消失，自定义字段中的同名文本必须保留。
+        val initial = """{"location":"gate","time":"dawn"}"""
+        assertEquals("""{"custom":{"note":"null"}}""", SceneStateCodec.apply(initial, changes))
+    }
+
     /** 删除不存在的父路径不创建空组，不放宽标量穿越限制或跳过后续变更。 */
     @Test
     fun deletingMissingNestedValueDoesNotCreateParents() {

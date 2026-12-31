@@ -385,6 +385,7 @@ class HttpToolBoundaryTest {
         )
     }
 
+    /** 工具定义不能忽略未知约束，也不能把字符串和数组转换为长度限制。 */
     @Test
     fun userSchemaCannotSilentlyWeakenTypesOrDropUnsupportedRules() {
         // 编辑器必须明确拒绝不支持的关键字，不能删除约束后继续运行。
@@ -392,9 +393,14 @@ class HttpToolBoundaryTest {
             """{"type":"object","oneOf":[]}""",
             """{"type":"object","additionalProperties":"false"}""",
             """{"type":"string","minLength":1.5}""",
+            """{"type":"string","maxLength":"1"}""",
+            """{"type":"array","items":{"type":"string"},"minItems":[1]}""",
+            """{"type":"array","items":{"type":"string"},"maxItems":4294967297}""",
             """{"type":"array"}""",
             """{"type":"object","required":["missing"]}""",
-        ).forEach { raw -> assertThrows(Exception::class.java) { ToolSchemaCodec.decode(raw) } }
+        ).forEach { raw ->
+            assertThrows(raw, IllegalArgumentException::class.java) { ToolSchemaCodec.decode(raw) }
+        }
     }
 
     @Test

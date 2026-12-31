@@ -16,7 +16,7 @@ object SceneToolPrompts {
             "goals.<key>: object with required string title, optional string status and notes only. presentCharacters: array of names. relationships: keyed attitudes or notes. attributes: one nested object level; leaves are scalars or short string arrays. custom: up to three nested levels."
 
     val UpdateSceneState = ToolPromptSpec(
-        description = "Stage scene changes with the final reply. $DOMAIN_SCHEMA Use value for JSON or omit it to delete a path.",
+        description = "Stage scene changes with the final reply. $DOMAIN_SCHEMA Use value or value_json. Omit both or use JSON null to delete a path.",
         parameters = objectSchema(
             "expectedRevision" to integer(0).copy(
                 description = "Optional revision from the scene prefix or get_scene_state. Defaults to the latest staged revision.",

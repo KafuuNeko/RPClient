@@ -150,21 +150,20 @@ object LocalProposalCodec {
     }
 
     /**
-     * 将模型提供的原生值或 JSON 文本统一转换为剧情增量，省略值表示删除。
+     * 将原生值或 JSON 文本转换为剧情增量，省略值和 JSON 空值均表示删除。
      * @param changes 经工具契约校验的剧情路径变更。
      * @return 可直接应用或编码的剧情增量。
-     * @throws IllegalArgumentException 同一路径同时指定两种值。
+     * @throws IllegalArgumentException 同一项变更同时指定两种值。
      */
     fun parseSceneChanges(changes: JsonArray): List<SceneStateChange> = changes.map { element ->
         val change = element.asJsonObject
         require(!(change.has("value") && change.has("value_json"))) { "Conflicting scene values" }
-        val value = change["value"]?.takeUnless { it.isJsonNull }
-            ?: change["value_json"]?.takeUnless { it.isJsonNull }?.asString?.let {
-                AgentJson.parse(
-                    it
-                )
-            }
-        SceneStateChange(path = scenePath(change), value = value)
+        val value =
+            change["value"] ?: change.optionalString("value_json")?.let { AgentJson.parse(it) }
+        SceneStateChange(
+            path = scenePath(change),
+            value = value?.takeUnless { it.isJsonNull },
+        )
     }
 
     /** 检查点只保存已解析的值，拒绝把未转换的工具参数误判为删除。 */

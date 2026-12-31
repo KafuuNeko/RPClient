@@ -56,9 +56,6 @@ object ToolSchemaCodec {
         listOf("nullable", "additionalProperties").forEach { key ->
             require(!value.has(key) || value[key].asJsonPrimitive.isBoolean) { "Invalid schema boolean" }
         }
-        listOf("minLength", "maxLength", "minItems", "maxItems").forEach { key ->
-            if (value.has(key)) require(value[key].asBigDecimal.intValueExact() >= 0) { "Invalid schema length" }
-        }
         val pattern = value.getAsJsonPrimitive("pattern")?.also { keyword ->
             require(keyword.isString) { "Invalid schema pattern" }
         }?.asString
@@ -80,13 +77,18 @@ object ToolSchemaCodec {
             enumValues = value.getAsJsonArray("enum")?.map { it.deepCopy() },
             minimum = value["minimum"]?.asDouble,
             maximum = value["maximum"]?.asDouble,
-            minLength = value["minLength"]?.asInt,
-            maxLength = value["maxLength"]?.asInt,
-            minItems = value["minItems"]?.asInt,
-            maxItems = value["maxItems"]?.asInt,
+            minLength = value.lengthConstraint("minLength"),
+            maxLength = value.lengthConstraint("maxLength"),
+            minItems = value.lengthConstraint("minItems"),
+            maxItems = value.lengthConstraint("maxItems"),
             pattern = pattern,
             exclusiveMinimum = exclusiveMinimum,
         )
+    }
+
+    /** 仅将长度和条数约束转换为本地整数，非负性及上下界顺序由定义校验统一检查。 */
+    private fun JsonObject.lengthConstraint(key: String): Int? = get(key)?.let {
+        requireNotNull(it.exactIntOrNull()) { "Invalid schema length: $key" }
     }
 
     /**
