@@ -1987,6 +1987,7 @@ Falhas: %2$d</string>
     <string name="tool_settings_target_query">Consulta</string>
     <string name="tool_settings_test_auth_failed">Falha na autenticação (401/403). Verifique a credencial vinculada e as configurações.</string>
     <string name="tool_settings_test_cancel">Cancelar solicitação</string>
+    <string name="tool_settings_test_changed">A ferramenta ou a conexão mudou. Reabra a janela de teste para conferir a solicitação.</string>
     <string name="tool_settings_test_write_unknown">O servidor pode ter processado a solicitação. Confira o resultado antes de decidir se deve tentar novamente.</string>
     <string name="tool_settings_test_cancelled">Solicitação de teste cancelada.</string>
     <string name="tool_settings_test_rate_limited">Limite de taxa atingido no servidor (429). Tente novamente mais tarde.</string>

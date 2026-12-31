@@ -265,6 +265,7 @@ class ToolSettingsLayoutTest {
         rule.runOnIdle {
             state.value = state.value.copy(
                 dialog = ToolSettingsDialogState.Test(
+                    confirmedDigest = "fixture",
                     toolId = draft.id,
                     toolName = "search",
                     draft = draft,
@@ -286,6 +287,7 @@ class ToolSettingsLayoutTest {
         val state = mutableStateOf(
             value = ToolSettingsUiState.Normal(
                 dialog = ToolSettingsDialogState.Test(
+                    confirmedDigest = "fixture",
                     toolId = "fixture",
                     toolName = "web_search",
                     destination = "POST tool.fixture",

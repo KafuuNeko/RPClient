@@ -106,6 +106,17 @@ class ToolConfigRepository(
     suspend fun tool(id: String): ToolDefinition? = mDao.tool(id)
 
     /**
+     * 同一事务内读取已保存工具和绑定连接，供测试弹窗展示及派发前比对。
+     * @param id 工具的稳定标识。
+     * @return 同一版本的配置，工具已删除时为空。
+     */
+    internal suspend fun savedTool(id: String): Pair<ToolDefinition, ToolConnection?>? =
+        mDatabase.withTransaction {
+            val tool = mDao.tool(id) ?: return@withTransaction null
+            tool to tool.connectionId?.let { mDao.connection(it) }
+        }
+
+    /**
      * 读取单个连接。
      *
      * @param id HTTP 连接标识。

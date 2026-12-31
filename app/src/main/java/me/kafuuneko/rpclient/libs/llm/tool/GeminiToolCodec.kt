@@ -7,6 +7,7 @@ import me.kafuuneko.rpclient.libs.llm.adapter.booleanOrFalse
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.geminiUsage
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
+import me.kafuuneko.rpclient.libs.llm.adapter.stringFragment
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolCall
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice

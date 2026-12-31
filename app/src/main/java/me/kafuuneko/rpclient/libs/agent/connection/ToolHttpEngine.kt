@@ -195,9 +195,17 @@ class ToolHttpEngine(
     ): ToolHttpPayload {
         var request = initial
         var dynamicTarget = readUrl
+        // 写请求仅允许同源 307/308，方法和正文始终不变，目标集合只属于本次调用。
+        val writeTargets =
+            if (initial.method in ToolHttpMethod.writes) mutableSetOf<HttpUrl>() else null
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.timeoutMillis)
         // 总时限包含重定向链，不能用每跳重置计时绕开单工具限额。
         for (hop in 0..5) {
+            // 片段不会发给服务端。保留路径和查询参数，阻止同址自环及多跳回环。
+            if (writeTargets != null) {
+                val target = request.url.newBuilder().fragment(null).build()
+                if (!writeTargets.add(target)) throw ToolHttpException(ToolErrorCode.HTTP_REDIRECT_LIMIT)
+            }
             // 数字地址不会进入 OkHttp 的 DNS 回调，需在连接之前单独检查。
             val publicOnly = dynamicTarget && !allowPrivateNetworkAccess
             if (publicOnly && ToolNetworkPolicy.isNonPublicLiteral(request.url.host)) {

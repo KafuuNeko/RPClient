@@ -1960,6 +1960,7 @@
     <string name="tool_settings_target_query">クエリ</string>
     <string name="tool_settings_test_auth_failed">認証に失敗しました (401/403)。認証情報と認証方式を確認してください。</string>
     <string name="tool_settings_test_cancel">リクエストをキャンセル</string>
+    <string name="tool_settings_test_changed">ツールまたは接続が変更されました。テスト画面を開き直してリクエストを確認してください。</string>
     <string name="tool_settings_test_write_unknown">サーバーで処理が完了している可能性があります。結果を確認してから再試行するか判断してください。</string>
     <string name="tool_settings_test_cancelled">テストリクエストをキャンセルしました。</string>
     <string name="tool_settings_test_rate_limited">リクエスト制限に達しました (429)。しばらくしてから再試行してください。</string>

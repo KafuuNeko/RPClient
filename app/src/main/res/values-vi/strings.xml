@@ -1966,6 +1966,7 @@ Thất bại: %2$d</string>
     <string name="tool_settings_target_query">Truy vấn</string>
     <string name="tool_settings_test_auth_failed">Xác thực thất bại (401/403). Kiểm tra khóa xác thực và cấu hình.</string>
     <string name="tool_settings_test_cancel">Hủy yêu cầu</string>
+    <string name="tool_settings_test_changed">Công cụ hoặc kết nối đã thay đổi. Hãy mở lại hộp thoại kiểm thử để kiểm tra yêu cầu.</string>
     <string name="tool_settings_test_write_unknown">Máy chủ có thể đã xử lý yêu cầu này. Hãy kiểm tra kết quả trước khi quyết định thử lại.</string>
     <string name="tool_settings_test_cancelled">Đã hủy yêu cầu thử nghiệm.</string>
     <string name="tool_settings_test_rate_limited">Bị giới hạn tần suất từ máy chủ (429). Thử lại sau.</string>

@@ -62,21 +62,28 @@ class HttpAgentTools(
      *
      * @param id 目标工具的稳定标识。
      * @param arguments 此次调用的结构化参数。
+     * @param expectedDigest 打开弹窗时确认的工具及连接配置指纹。
      * @param allowPrivateNetworkAccess 手动测试沿用当前策略的动态地址权限。
      * @return 用户明确触发的有界测试结果，不创建或伪造聊天运行身份。
      */
     suspend fun test(
         id: String,
         arguments: JsonObject,
+        expectedDigest: String,
         allowPrivateNetworkAccess: Boolean = false
     ): ToolResult {
-        val tool = mConfigurations.tool(id)
+        val (tool, connection) = mConfigurations.savedTool(id)
             ?: throw ToolConfigValidationException(
-                code = ToolErrorCode.INVALID_TOOL,
+                code = ToolErrorCode.TOOL_CONTRACT_CHANGED,
                 message = "Tool is missing"
             )
-        val connection = tool.connectionId?.let { mConfigurations.connection(it) }
-        return executeTest(tool, connection, arguments, allowPrivateNetworkAccess, draft = false)
+        return executeTest(
+            tool = tool,
+            connection = connection,
+            arguments = arguments,
+            allowPrivateNetworkAccess = allowPrivateNetworkAccess,
+            expectedDigest = expectedDigest,
+        )
     }
 
     /**
@@ -100,19 +107,32 @@ class HttpAgentTools(
                 AgentJson.digest(connection.configJson) == connectionDigest,
             code = ToolErrorCode.MISSING_CONNECTION, message = "Preview connection changed"
         )
-        return executeTest(tool, connection, arguments, allowPrivateNetworkAccess, draft = true)
+        return executeTest(
+            tool = tool,
+            connection = connection,
+            arguments = arguments,
+            allowPrivateNetworkAccess = allowPrivateNetworkAccess,
+            expectedDigest = null,
+        )
     }
 
     /** 已保存工具复核当前授权；草稿没有运行身份，仅允许本次显式确认的连接。 */
     private suspend fun executeTest(
         tool: ToolDefinition, connection: ToolConnection?, arguments: JsonObject,
-        allowPrivateNetworkAccess: Boolean, draft: Boolean
+        allowPrivateNetworkAccess: Boolean, expectedDigest: String?
     ): ToolResult {
+        // 保存后的工具以弹窗展示的完整配置为准，草稿已在预览入口校验连接。
+        val definition = ToolConfigCodec.definition(tool = tool, connection = connection)
+        if (expectedDigest != null) requireConfig(
+            condition = definition.configurationDigest == expectedDigest,
+            code = ToolErrorCode.TOOL_CONTRACT_CHANGED,
+            message = "Tool test configuration changed"
+        )
         // 与执行器共用原始参数解析，测试也不能绕过 Schema 或实时撤权。
         val parsed = try {
             ToolInputParser.parse(
                 raw = arguments.toString(),
-                schema = ToolConfigCodec.definition(tool = tool, connection = connection).parameters
+                schema = definition.parameters
             )
         } catch (_: ToolPreparationException) {
             throw ToolConfigValidationException(
@@ -122,7 +142,9 @@ class HttpAgentTools(
         }
         // 请求发出前再次核对连接，防止确认后发生换绑或撤权。
         val status = when {
-            !draft -> mStatus.availability(tool = tool, connection = connection).state()
+            expectedDigest != null -> mStatus.availability(tool = tool, connection = connection)
+                .state()
+
             mStatus.needsConfiguration(tool, connection) -> ToolAvailabilityState.NeedsConfiguration
             connection == null || mConfigurations.connection(connection.id) != connection ||
                 mConfigurations.tool(tool.id)?.enabled == false -> ToolAvailabilityState.Revoked

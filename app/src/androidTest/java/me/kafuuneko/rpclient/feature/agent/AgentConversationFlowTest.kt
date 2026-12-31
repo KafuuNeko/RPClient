@@ -32,6 +32,10 @@ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatPage
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
 import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
 import me.kafuuneko.rpclient.feature.summarysettings.SummarySettingsActivity
+import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsViewModel
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
+import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiState
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.llm.model.ToolCallingSetting
@@ -169,6 +173,164 @@ class AgentConversationFlowTest {
         if (mPreset > 0) {
             mPresets.activate(mOldPreset)
             mPresets.delete(mPreset)
+        }
+    }
+
+    /** 测试弹窗打开后连接被其他页面修改，不得按旧的读操作确认执行新写入。 */
+    @Test
+    fun changedConnectionRequiresNewTestConfirmation(): Unit = runBlocking {
+        val configs = mKoin.get<ToolConfigRepository>()
+        val received = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        ToolFixtureServer {
+            received.countDown()
+            release.await(20, TimeUnit.SECONDS)
+            ToolFixtureServer.Reply("{}")
+        }.use { server ->
+            val endpoint = HttpToolConnection(url = server.url.replace("tool.fixture", "127.0.0.1"))
+            val connection = ToolConnection(
+                id = UUID.randomUUID().toString(), name = "Reader",
+                configJson = HttpToolConfigCodec.encode(endpoint),
+            )
+            val tool = configs.template(readUrl = false).copy(
+                connectionId = connection.id, name = "read_fixture", mappingJson = "{}",
+            )
+            configs.save(connection)
+            try {
+                // 经过实际的页面意图加载并保留已展示的只读测试。
+                configs.save(tool)
+                withModel(::ToolSettingsViewModel) { vm ->
+                    val states = vm.uiStateFlow.filterIsInstance<ToolSettingsUiState.Normal>()
+                    vm.emit(ToolSettingsUiIntent.Init())
+                    withTimeout(15_000) { states.first { !it.busy && it.content.tools.any { item -> item.id == tool.id } } }
+                    suspend fun openTest(): ToolSettingsDialogState.Test {
+                        vm.emit(ToolSettingsUiIntent.OpenTestDialog(tool.id))
+                        return withTimeout(15_000) {
+                            states.first { !it.busy && it.dialog is ToolSettingsDialogState.Test }
+                        }.dialog as ToolSettingsDialogState.Test
+                    }
+
+                    suspend fun runTest() {
+                        vm.emit(ToolSettingsUiIntent.ChangeTestArguments("""{"query":"sample"}"""))
+                        vm.emit(ToolSettingsUiIntent.RunTest)
+                    }
+
+                    suspend fun result() = withTimeout(15_000) {
+                        states.first { (it.dialog as? ToolSettingsDialogState.Test)?.passed != null }
+                    }.dialog as ToolSettingsDialogState.Test
+
+                    // 更新连接后，旧确认必须失效，不能把新写入当成读取。
+                    val displayed = openTest()
+                    assertTrue(displayed.destination.startsWith("GET "))
+                    assertFalse(displayed.isWrite)
+                    val config = HttpToolConfigCodec.encode(endpoint.copy(method = "POST"))
+                    configs.save(connection.copy(configJson = config))
+                    runTest()
+                    assertEquals(R.string.tool_settings_test_changed, result().statusRes)
+                    assertTrue(server.requests.isEmpty())
+
+                    // 重新确认后才允许发出 POST，服务端收到后取消仍需核对写入结果。
+                    vm.emit(ToolSettingsUiIntent.DismissDialog)
+                    withTimeout(15_000) { states.first { it.dialog == ToolSettingsDialogState.None } }
+                    val refreshed = openTest()
+                    assertTrue(refreshed.destination.startsWith("POST "))
+                    assertTrue(refreshed.isWrite)
+                    runTest()
+                    assertTrue(withContext(Dispatchers.IO) { received.await(10, TimeUnit.SECONDS) })
+                    vm.emit(ToolSettingsUiIntent.CancelTest)
+                    assertEquals(R.string.tool_settings_test_write_unknown, result().statusRes)
+                    assertEquals(listOf("POST / HTTP/1.1"), server.requests.map { it.target })
+                }
+            } finally {
+                release.countDown()
+                configs.deleteTool(tool.id)
+                configs.deleteConnection(connection.id)
+            }
+        }
+    }
+
+    /** 同一单聊由另一个页面停止后，发起页面也应结束等待。 */
+    @Test
+    fun anotherPageStoppingAgentReleasesOriginalPage(): Unit = runBlocking {
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply("", hold = true) }.use { server ->
+            configure(server)
+            val id = mChats.createSession(
+                characterId = mCharacter,
+                title = "Two pages",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Single(id)
+            try {
+                // 等本地服务确实收到请求，再让另一个页面接管停止动作。
+                mRuns.setEnabled(conversation, true)
+                withModel(::ChatViewModel) { first ->
+                    val states = first.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                    first.emit(ChatUiIntent.Init(id.toString()))
+                    withTimeout(15_000) { states.first { it.agentState.enabled } }
+                    first.emit(ChatUiIntent.ChangeInputDraft("Hello"))
+                    first.emit(ChatUiIntent.SendMessage)
+                    withTimeout(20_000) {
+                        server.requested.receive()
+                        states.first { it.conversationState.generationState == ChatGenerationState.Requesting }
+                    }
+                    withModel(::ChatViewModel) { second ->
+                        val other = second.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                        second.emit(ChatUiIntent.Init(id.toString()))
+                        withTimeout(15_000) { other.first { it.agentState.running } }
+                        second.emit(ChatUiIntent.StopGeneration)
+                        withTimeout(15_000) {
+                            server.disconnected.await()
+                            other.first { !it.agentState.running }
+                            states.first { !it.agentState.running }
+                        }
+                        // 不在发起端补发停止，让两个页面各自收尾。
+                        assertEquals(null, mRuns.active(conversation))
+                        withTimeout(10_000) {
+                            states.first { it.conversationState.generationState == ChatGenerationState.Idle }
+                            other.first { it.conversationState.generationState == ChatGenerationState.Idle }
+                        }
+                    }
+                }
+            } finally {
+                mKoin.get<AgentRunManager>().stop(conversation)
+                mChats.deleteSession(id)
+            }
+        }
+    }
+
+    /** 其他入口停止群聊批次后，页面退出生成状态，剩余角色不能继续请求。 */
+    @Test
+    fun externalStopReleasesGroupBatchWait(): Unit = runBlocking {
+        AgentHttpServer { _, _ -> AgentHttpServer.Reply("", hold = true) }.use { server ->
+            configure(server)
+            createReplyGroup()
+            val conversation = ConversationRef.Group(mGroup)
+            withModel(::GroupChatViewModel) { vm ->
+                // 首位角色的网络请求挂起，页面和应用作用域分别持有等待与批次。
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(15_000) { states.first { it.agentState.enabled } }
+                vm.emit(GroupChatUiIntent.ChangeInputDraft("Hello"))
+                vm.emit(GroupChatUiIntent.SendMessage)
+                withTimeout(20_000) {
+                    server.requested.receive()
+                    states.first { it.conversationState.generationState is GroupChatGenerationState.Generating }
+                }
+                // 直接停止共享任务，不向发起页面发送停止意图。
+                mKoin.get<AgentRunManager>().stop(conversation)
+                withTimeout(15_000) {
+                    server.disconnected.await()
+                    states.first {
+                        !it.agentState.running &&
+                            it.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            it.dialogState == GroupChatDialogState.None
+                    }
+                }
+                assertEquals(null, mRuns.active(conversation))
+                assertEquals(1, server.requests.size)
+            }
         }
     }
 

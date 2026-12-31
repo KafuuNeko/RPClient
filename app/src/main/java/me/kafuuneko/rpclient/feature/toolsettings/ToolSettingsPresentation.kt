@@ -93,6 +93,7 @@ internal fun validationErrorResource(error: Exception): Int {
         ToolErrorCode.MISSING_CONNECTION -> R.string.tool_settings_needs_configuration
         ToolErrorCode.INVALID_OVERRIDE -> R.string.tool_settings_error_invalid_override
         ToolErrorCode.INVALID_PACKAGE -> R.string.tool_settings_error_invalid_package
+        ToolErrorCode.TOOL_CONTRACT_CHANGED -> R.string.tool_settings_test_changed
         ToolErrorCode.INVALID_TEST_ARGUMENTS -> R.string.tool_settings_error_invalid_test_args
         ToolErrorCode.INVALID_CREDENTIAL -> R.string.tool_settings_error_invalid_credential
         else -> R.string.tool_settings_invalid

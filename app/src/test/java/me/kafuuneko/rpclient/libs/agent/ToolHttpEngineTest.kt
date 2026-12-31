@@ -260,6 +260,35 @@ class ToolHttpEngineTest {
         }
     }
 
+    /** 允许新目标接收同源写入，循环跳转不应向已有目标重复派发。 */
+    @Test
+    fun writeRedirectsCannotRevisitTheSameTarget(): Unit = runBlocking {
+        // 加上不同片段也仍是同一次写入的原目标。
+        for (status in listOf(307, 308)) {
+            Fixture { Reply(body = "", status = status, location = "/#next") }.use { server ->
+                val config = HttpToolConnection(url = server.localUrl, method = "POST")
+                expect(ToolErrorCode.HTTP_REDIRECT_LIMIT) {
+                    ToolHttpEngine().execute(config = config, query = emptyMap(), body = "{}")
+                }
+                assertEquals("POST / HTTP/1.1", server.requests.single().first)
+            }
+        }
+
+        // 查询参数不同允许进入下一跳，回到最初的无正文 DELETE 时必须在发送前终止。
+        Fixture { index ->
+            Reply("", status = 307, location = if (index == 1) "/?page=2" else "/")
+        }.use { server ->
+            val config = HttpToolConnection(url = server.localUrl, method = "DELETE")
+            expect(ToolErrorCode.HTTP_REDIRECT_LIMIT) {
+                ToolHttpEngine().execute(config = config, query = emptyMap(), body = null)
+            }
+            assertEquals(
+                listOf("DELETE / HTTP/1.1", "DELETE /?page=2 HTTP/1.1"),
+                server.requests.map { it.first }
+            )
+        }
+    }
+
     /** 显式同源跳转允许复用原正文，新跳拥有独立的发送标记。 */
     @Test
     fun sameOriginWriteRedirectsCanSendTheNextHop() = runBlocking {

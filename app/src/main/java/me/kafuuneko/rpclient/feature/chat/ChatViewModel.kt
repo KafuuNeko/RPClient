@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
 import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
@@ -614,7 +615,12 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         persona: UserPersona? = null,
     ): BuiltGenerationRequest {
         if (agent != null) {
-            val built = agent.await()
+            val built = try {
+                agent.await()
+            } catch (error: CancellationException) {
+                releaseCancelledAgentWait(target.sessionId)
+                throw error
+            }
             recordPromptInspection(built.inspection)
             refreshUiState(sessionId = target.sessionId, generationState = ChatGenerationState.Idle)
             return built
@@ -798,6 +804,23 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         generationMode == PromptGenerationMode.Regenerate -> R.string.regenerate_failed
         generationMode == PromptGenerationMode.Continue -> R.string.continue_generation_failed
         else -> R.string.generation_failed
+    }
+
+    /**
+     * 外部停止只取消应用任务，仍在等待它的页面需要释放本地生成标记。
+     * @param sessionId 被取消任务所属的会话。
+     */
+    private suspend fun releaseCancelledAgentWait(sessionId: Long) {
+        // 让立即取消的任务也完成 Job 登记。离页或本页主动取消时由原入口收尾。
+        yield()
+        if (mSessionId != sessionId || mGenerationJob !== currentCoroutineContext()[Job]) return
+        val ui = getOrNull<ChatUiState.Normal>() ?: return
+        if (ui.conversationState.generationState !is ChatGenerationState.Requesting) return
+        // 只撤下本轮等待，保留最新消息、草稿和其他页面新开的运行面板。
+        clearReplyRetry()
+        ui.copy(
+            conversationState = ui.conversationState.copy(generationState = ChatGenerationState.Idle),
+        ).setup()
     }
 
     /** 丢弃旧恢复目标，同时撤下仍显示在失败状态中的重试标记。 */

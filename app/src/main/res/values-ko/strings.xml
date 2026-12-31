@@ -1959,6 +1959,7 @@
     <string name="tool_settings_target_query">쿼리</string>
     <string name="tool_settings_test_auth_failed">인증에 실패했습니다 (401/403). 자격 증명과 인증 설정을 확인하세요.</string>
     <string name="tool_settings_test_cancel">요청 취소</string>
+    <string name="tool_settings_test_changed">도구 또는 연결이 변경되었습니다. 테스트 창을 다시 열어 요청을 확인하세요.</string>
     <string name="tool_settings_test_write_unknown">서버에서 요청을 이미 처리했을 수 있습니다. 결과를 확인한 후 재시도 여부를 결정하세요.</string>
     <string name="tool_settings_test_cancelled">테스트 요청이 취소되었습니다.</string>
     <string name="tool_settings_test_rate_limited">원격 서버 요청 한도 초과 (429). 잠시 후 다시 시도하세요.</string>

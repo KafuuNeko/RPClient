@@ -32,6 +32,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolKind
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolAuthMode
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigTransferRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
@@ -1109,7 +1110,7 @@ class ToolSettingsViewModel :
         val test = ToolSettingsDialogState.Test(
             toolId = tool.id, toolName = tool.name, draft = draft.copy(errorRes = null),
             isWrite = config.method in ToolHttpMethod.writes,
-            connectionDigest = AgentJson.digest(connection.configJson), search = search,
+            confirmedDigest = AgentJson.digest(connection.configJson), search = search,
             destination = config.method + " " + ToolNetworkPolicy.url(config.url).host,
             arguments = if (search) "" else defaultTestArguments(tool.parametersJson)
         )
@@ -1123,9 +1124,14 @@ class ToolSettingsViewModel :
      */
     @UiIntentObserver(ToolSettingsUiIntent.OpenTestDialog::class)
     private fun onOpenTestDialog(intent: ToolSettingsUiIntent.OpenTestDialog) = perform {
-        // 读取工具及绑定连接摘要，网页读取不绑定连接故目标留空。
-        val tool = mConfigurations.tool(intent.toolId) ?: return@perform
-        val connection = tool.connectionId?.let { mConfigurations.connection(it) }
+        val test = withContext(Dispatchers.IO) { savedTestDialog(intent.toolId) } ?: return@perform
+        getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = test)?.setup()
+    }
+
+    /** 从同一份配置计算展示目标和待确认的指纹，避免在主线程解析完整映射。 */
+    private suspend fun savedTestDialog(toolId: String): ToolSettingsDialogState.Test? {
+        // 网页读取不绑定连接，由用户在参数中填写目标。
+        val (tool, connection) = mConfigurations.savedTool(toolId) ?: return null
         val config =
             connection?.let { runCatching { HttpToolConfigCodec.connection(it.configJson) }.getOrNull() }
         val destination = when {
@@ -1138,16 +1144,16 @@ class ToolSettingsViewModel :
             else -> ""
         }
         // 生成参数提示与默认测试参数模板，打开待确认执行的测试弹窗。
-        val testDialog = ToolSettingsDialogState.Test(
+        return ToolSettingsDialogState.Test(
             toolId = tool.id,
             toolName = tool.name,
+            confirmedDigest = ToolConfigCodec.definition(tool, connection).configurationDigest,
             isWrite = config != null && config.method in ToolHttpMethod.writes,
             kind = tool.kind,
             destination = destination,
             parameterHints = summarizeSchema(tool.parametersJson),
             arguments = defaultTestArguments(tool.parametersJson),
         )
-        getOrNull<ToolSettingsUiState.Normal>()?.copy(dialog = testDialog)?.setup()
     }
 
     /**
@@ -1221,12 +1227,13 @@ class ToolSettingsViewModel :
         val allowPrivate = mRuns.policy().allowPrivateNetworkAccess
         val draft = test.draft ?: return mTools.test(
             id = test.toolId,
+            expectedDigest = test.confirmedDigest,
             arguments = arguments.asJsonObject,
             allowPrivateNetworkAccess = allowPrivate
         )
         val response = mTools.preview(
             draft = mEditor.toolDraft(draft),
-            connectionDigest = requireNotNull(test.connectionDigest),
+            connectionDigest = test.confirmedDigest,
             arguments = arguments.asJsonObject,
             allowPrivateNetworkAccess = allowPrivate
         )

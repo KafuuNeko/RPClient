@@ -1973,6 +1973,7 @@
     <string name="tool_settings_target_query">Query</string>
     <string name="tool_settings_test_auth_failed">Authentifizierung fehlgeschlagen (401/403). Prüfe Zugangsdaten und Auth-Einstellungen.</string>
     <string name="tool_settings_test_cancel">Anfrage abbrechen</string>
+    <string name="tool_settings_test_changed">Das Werkzeug oder die Verbindung wurde geändert. Öffne den Testdialog erneut, um die Anfrage zu prüfen.</string>
     <string name="tool_settings_test_write_unknown">Der Server hat die Anfrage möglicherweise ausgeführt. Prüfe das Ergebnis, bevor du über einen erneuten Versuch entscheidest.</string>
     <string name="tool_settings_test_cancelled">Testanfrage abgebrochen.</string>
     <string name="tool_settings_test_rate_limited">Rate-Limit vom Zielserver erreicht (429). Später erneut versuchen.</string>

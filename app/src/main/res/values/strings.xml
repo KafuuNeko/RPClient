@@ -1980,6 +1980,7 @@
     <string name="tool_settings_target_query">Query</string>
     <string name="tool_settings_test_auth_failed">Authentication failed (401/403). Check the bound credential and auth settings.</string>
     <string name="tool_settings_test_cancel">Cancel request</string>
+    <string name="tool_settings_test_changed">The tool or connection changed. Reopen the test dialog to review the request.</string>
     <string name="tool_settings_test_write_unknown">The server may have processed this request. Check the result before deciding whether to retry.</string>
     <string name="tool_settings_test_cancelled">Test request cancelled.</string>
     <string name="tool_settings_test_rate_limited">Rate limited by remote server (429). Try again later.</string>

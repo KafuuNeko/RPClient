@@ -1984,6 +1984,7 @@
     <string name="tool_settings_target_query">Consulta</string>
     <string name="tool_settings_test_auth_failed">Error de autenticación (401/403). Revisa la credencial vinculada y la configuración.</string>
     <string name="tool_settings_test_cancel">Cancelar solicitud</string>
+    <string name="tool_settings_test_changed">La herramienta o la conexión ha cambiado. Vuelve a abrir el diálogo de prueba para revisar la solicitud.</string>
     <string name="tool_settings_test_write_unknown">Es posible que el servidor haya procesado la solicitud. Comprueba el resultado antes de decidir si quieres reintentar.</string>
     <string name="tool_settings_test_cancelled">Solicitud de prueba cancelada.</string>
     <string name="tool_settings_test_rate_limited">Límite de peticiones alcanzado en el servidor (429). Inténtalo más tarde.</string>

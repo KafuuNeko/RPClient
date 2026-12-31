@@ -19,6 +19,54 @@ import org.junit.Test
 
 /** 验证 OpenAI Compatible、Anthropic 与 Gemini 旧流式解析器保留纯换行与纯空白增量。 */
 class StreamPartParserTest {
+    /** 有意义的字符串分片与合帧发送应产生同一段内容。 */
+    @Test
+    fun plainStreamPreservesLiteralNullAcrossFrameBoundaries() {
+        // 使用同一份正文和三个实际的普通流解析器。
+        val cases = listOf(
+            ::parseOpenAIStreamParts to """data: {"choices":[{"delta":{"content":"VALUE"}}]}""",
+            ::parseAnthropicStreamParts to """data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"VALUE"}}""",
+            ::parseGeminiStreamParts to """data: {"candidates":[{"content":{"parts":[{"text":"VALUE"}]}}]}""",
+        )
+
+        fun render(parts: List<String>) = cases.map { (parser, pattern) ->
+            val mapper =
+                LLMStreamPartMapper(includeReasoningInContent = false, captureReasoning = false)
+            val lines = parts.map { pattern.replace("VALUE", it) }
+            collectEvents(lines, parser, mapper).filterIsInstance<LLMStreamEvent.Delta>()
+                .joinToString(separator = "") { it.content }
+        }
+        // 单帧和独立字面量都应完整保留大小写，真实空值和非文本字段不生成正文。
+        for (literal in listOf("null", "NULL")) {
+            val expected = List(cases.size) { "a=$literal." }
+            assertEquals(expected, render(listOf("a=$literal.")))
+            assertEquals(expected, render(listOf("a=", literal, ".")))
+        }
+        for ((parser, pattern) in cases) {
+            for (value in listOf("null", "false", "42")) {
+                val parts = parser(pattern.replace("\"VALUE\"", value))
+                assertTrue(parts.none { it is LLMProviderStreamPart.Text })
+            }
+        }
+    }
+
+    /** 推理片段与正文遵循同一字符串规则，完成原因仍需忽略网关的伪空值。 */
+    @Test
+    fun literalNullReasoningDoesNotFinishTheStream() {
+        val openAI = parseOpenAIStreamParts(
+            """data: {"choices":[{"delta":{"reasoning_content":"null"},"finish_reason":"null"}]}"""
+        )
+        val anthropic = parseAnthropicStreamParts(
+            """data: {"delta":{"type":"thinking_delta","thinking":"null","stop_reason":"null"}}"""
+        )
+        val gemini = parseGeminiStreamParts(
+            """data: {"candidates":[{"content":{"parts":[{"text":"null","thought":true}]},"finishReason":"null"}]}"""
+        )
+        for (parts in listOf(openAI, anthropic, gemini)) {
+            assertEquals("null", (parts.single() as LLMProviderStreamPart.Reasoning).content)
+        }
+    }
+
     /** 流内策略或权限拒绝不可重试，未知错误不泄漏服务端明文。 */
     @Test
     fun rejectionCodesSurviveStreamParsing() {
@@ -80,7 +128,7 @@ class StreamPartParserTest {
     fun openAIStreamPartsPreserveNewlineAndWhitespaceDeltas() {
         val mapper =
             LLMStreamPartMapper(includeReasoningInContent = true, captureReasoning = true)
-        // 覆盖正文与推理中的纯换行、独立空格，以及思考期间空字符串和伪 null 的边界。
+        // 覆盖正文与推理中的纯换行、独立空格，以及思考期间空字符串和 JSON 空值的边界。
         val lines = listOf(
             """data: {"choices":[{"delta":{"role":"assistant","content":""}}]}""",
             """data: {"choices":[{"delta":{"reasoning_content":" \n"}}]}""",
@@ -93,7 +141,7 @@ class StreamPartParserTest {
             """data: {"choices":[{"delta":{"content":" "}}]}""",
             """data: {"choices":[{"delta":{"content":"line"}}]}""",
             """data: {"choices":[{"delta":{"content":"\n\n"}}]}""",
-            """data: {"choices":[{"delta":{"content":"null"}}]}""",
+            """data: {"choices":[{"delta":{"content":null}}]}""",
             """data: {"choices":[{"delta":{"content":"Next paragraph"}}]}""",
             """data: {"choices":[{"delta":{},"finish_reason":"stop"}]}""",
             """data: [DONE]""",

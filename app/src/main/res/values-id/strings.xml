@@ -1966,6 +1966,7 @@ Gagal: %2$d</string>
     <string name="tool_settings_target_query">Kueri</string>
     <string name="tool_settings_test_auth_failed">Autentikasi gagal (401/403). Periksa kredensial dan pengaturan autentikasi.</string>
     <string name="tool_settings_test_cancel">Batalkan permintaan</string>
+    <string name="tool_settings_test_changed">Alat atau koneksi berubah. Buka kembali dialog pengujian untuk memeriksa permintaan.</string>
     <string name="tool_settings_test_write_unknown">Server mungkin telah memproses permintaan ini. Periksa hasilnya sebelum memutuskan untuk mencoba lagi.</string>
     <string name="tool_settings_test_cancelled">Permintaan uji dibatalkan.</string>
     <string name="tool_settings_test_rate_limited">Batas permintaan server tercapai (429). Coba lagi nanti.</string>

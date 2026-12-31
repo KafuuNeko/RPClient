@@ -272,7 +272,7 @@ class GeminiLLMClient(
         return buildString {
             for (index in 0 until length()) {
                 val part = optJSONObject(index) ?: continue
-                if (part.optBoolean("thought") == thought) append(part.optString("text"))
+                if (part.optBoolean("thought") == thought) append(part.optContentString("text"))
             }
         }
     }
@@ -298,7 +298,8 @@ internal fun parseGeminiStreamParts(line: String): List<LLMProviderStreamPart> {
                 val part =
                     element.takeIf { element -> element.isJsonObject }?.asJsonObject ?: continue
                 // 纯换行与空白增量属于有效排版，仅过滤空字符串而非 isNotBlank
-                val text = part.cleanString("text").takeIf { text -> text.isNotEmpty() } ?: continue
+                val text =
+                    part.stringFragment("text").takeIf { text -> text.isNotEmpty() } ?: continue
                 if (part.booleanOrFalse("thought")) {
                     add(LLMProviderStreamPart.Reasoning(text, data))
                 } else {

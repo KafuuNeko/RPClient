@@ -1998,6 +1998,7 @@
     <string name="tool_settings_target_query">Запрос</string>
     <string name="tool_settings_test_auth_failed">Ошибка авторизации (401/403). Проверьте привязанный ключ и способ авторизации.</string>
     <string name="tool_settings_test_cancel">Отменить запрос</string>
+    <string name="tool_settings_test_changed">Инструмент или подключение изменились. Откройте окно тестирования заново и проверьте запрос.</string>
     <string name="tool_settings_test_write_unknown">Возможно, сервер уже выполнил запрос. Проверьте результат, прежде чем решать, стоит ли повторять запрос.</string>
     <string name="tool_settings_test_cancelled">Тестовый запрос отменён.</string>
     <string name="tool_settings_test_rate_limited">Превышен лимит запросов сервера (429). Попробуйте позже.</string>

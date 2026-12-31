@@ -1961,6 +1961,7 @@
     <string name="tool_settings_target_query">查询参数</string>
     <string name="tool_settings_test_auth_failed">鉴权失败（401/403），请检查绑定的凭据与鉴权方式。</string>
     <string name="tool_settings_test_cancel">取消请求</string>
+    <string name="tool_settings_test_changed">工具或连接已变更，请重新打开测试窗口核对请求。</string>
     <string name="tool_settings_test_write_unknown">远端可能已执行此请求，请先核对结果再决定是否重试。</string>
     <string name="tool_settings_test_cancelled">已取消测试请求。</string>
     <string name="tool_settings_test_rate_limited">远端服务限流（429），请稍后重试。</string>

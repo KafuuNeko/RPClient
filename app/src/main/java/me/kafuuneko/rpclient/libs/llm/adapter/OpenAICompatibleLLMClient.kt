@@ -289,7 +289,7 @@ internal fun parseOpenAIStreamParts(line: String): List<LLMProviderStreamPart> {
         deltaObject?.reasoningContent()?.takeIf { text -> text.isNotEmpty() }?.let { text ->
             add(LLMProviderStreamPart.Reasoning(text, data))
         }
-        deltaObject?.cleanString("content")?.takeIf { text -> text.isNotEmpty() }?.let { text ->
+        deltaObject?.stringFragment("content")?.takeIf { text -> text.isNotEmpty() }?.let { text ->
             add(LLMProviderStreamPart.Text(text, data))
         }
         finishReason.takeIf { text -> text.isNotBlank() }?.let { text ->
@@ -326,9 +326,9 @@ private fun JsonObject.openAIUsage(): LLMUsage? {
 /** 兼容流式推理字段别名：优先读取非空白推理，各字段均无实质内容时再保留空白或换行分片。 */
 internal fun JsonObject.reasoningContent(): String {
     val candidates = listOf(
-        cleanString("reasoning_content"),
-        cleanString("reasoning"),
-        cleanString("reasoningContent"),
+        stringFragment("reasoning_content"),
+        stringFragment("reasoning"),
+        stringFragment("reasoningContent"),
     )
     return candidates.firstOrNull { text -> text.isNotBlank() }
         ?: candidates.firstOrNull { text -> text.isNotEmpty() }.orEmpty()
@@ -345,17 +345,6 @@ private fun JSONObject.optCleanString(name: String): String {
     if (!has(name) || isNull(name)) return ""
     val value = optString(name).trim()
     return if (value.equals(other = "null", ignoreCase = true)) "" else value
-}
-
-/**
- * 读取 OpenAI Compatible 的文本字段。
- *
- * 部分网关会把缺失内容序列化为字符串 `"null"`，这里统一转为空串，避免该字面量
- * 出现在聊天正文或推理块中。
- */
-internal fun JSONObject.optContentString(name: String): String {
-    if (!has(name) || isNull(name)) return ""
-    return cleanContentString(optString(name))
 }
 
 /**

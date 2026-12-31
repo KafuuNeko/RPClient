@@ -1983,6 +1983,7 @@
     <string name="tool_settings_target_query">Requête</string>
     <string name="tool_settings_test_auth_failed">Échec d\'authentification (401/403). Vérifiez l\'identifiant associé et la configuration.</string>
     <string name="tool_settings_test_cancel">Annuler la requête</string>
+    <string name="tool_settings_test_changed">L’outil ou la connexion a changé. Rouvrez la fenêtre de test pour vérifier la requête.</string>
     <string name="tool_settings_test_write_unknown">Le serveur a peut-être traité la demande. Vérifiez le résultat avant de décider de réessayer.</string>
     <string name="tool_settings_test_cancelled">Requête de test annulée.</string>
     <string name="tool_settings_test_rate_limited">Limite de requêtes atteinte (429). Réessayez plus tard.</string>

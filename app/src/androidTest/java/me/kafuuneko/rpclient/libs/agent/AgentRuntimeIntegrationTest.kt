@@ -4140,6 +4140,60 @@ class AgentRuntimeIntegrationTest {
         assertFalse(empty == database.historyFingerprint(mConversation))
     }
 
+    /** 使用保存后规范化的参数和映射，模拟用户刚刚打开测试弹窗。 */
+    private suspend fun confirmedToolDigest(configs: ToolConfigRepository, id: String): String {
+        val (tool, connection) = requireNotNull(configs.savedTool(id))
+        return ToolConfigCodec.definition(tool, connection).configurationDigest
+    }
+
+    /** 方法相同也要核对请求路径、工具映射和连接身份，拒绝时不能产生网络流量。 */
+    @Test
+    fun savedTestRejectsChangedTargetMappingAndBinding(): Unit = runBlocking {
+        ToolFixtureServer { ToolFixtureServer.Reply("{}") }.use { server ->
+            val configs = get<ToolConfigRepository>()
+            val http = get<HttpAgentTools>()
+            val original = HttpToolConnection(url = server.url, method = "POST")
+            val connection = ToolConnection(
+                id = UUID.randomUUID().toString(), name = "Original",
+                configJson = HttpToolConfigCodec.encode(original),
+            )
+            val tool = configs.template(readUrl = false).copy(
+                connectionId = connection.id, name = "saved_writer", mappingJson = "{}",
+            )
+            configs.save(connection)
+            configs.save(tool)
+            val confirmed = confirmedToolDigest(configs, tool.id)
+            suspend fun expectStale() {
+                val error = runCatching {
+                    http.test(
+                        id = tool.id, arguments = jsonObject("query" to "sample"),
+                        expectedDigest = confirmed,
+                    )
+                }.exceptionOrNull()
+                assertEquals(
+                    ToolErrorCode.TOOL_CONTRACT_CHANGED,
+                    (error as? ToolConfigValidationException)?.code
+                )
+                assertTrue(server.requests.isEmpty())
+            }
+
+            // 保持域名和方法不变，只替换路径。
+            val changed = original.copy(url = server.url + "other")
+            configs.save(connection.copy(configJson = HttpToolConfigCodec.encode(changed)))
+            expectStale()
+            // 还原连接后仅改变请求体的参数映射。
+            configs.save(connection)
+            val mapping = """{"bindings":[{"argument":"/query","target":"body","path":"/q"}]}"""
+            configs.save(tool.copy(mappingJson = mapping))
+            expectStale()
+            // 同配置的新连接也不应复用旧绑定的确认。
+            val other = connection.copy(id = UUID.randomUUID().toString(), name = "Other")
+            configs.save(other)
+            configs.save(tool.copy(connectionId = other.id))
+            expectStale()
+        }
+    }
+
     /** 已保存工具与草稿都以实际派发为界，响应错误不能引导用户重复写入。 */
     @Test
     fun writeTestsDistinguishDispatchFromValidationAndReadErrors(): Unit = runBlocking {
@@ -4162,13 +4216,16 @@ class AgentRuntimeIntegrationTest {
             val digest =
                 AgentJson.digest(requireNotNull(configs.connection(connection.id)).configJson)
             val arguments = jsonObject("query" to "sample")
+            val confirmed = confirmedToolDigest(configs, tool.id)
             for (draft in listOf(false, true)) {
                 suspend fun execute(input: JsonObject) = if (draft) {
                     http.preview(
                         draft = tool, connectionDigest = digest,
                         arguments = input, allowPrivateNetworkAccess = false,
                     )
-                } else http.test(id = tool.id, arguments = input)
+                } else http.test(
+                    id = tool.id, arguments = input, expectedDigest = confirmed
+                )
 
                 // 缺少必填参数时应在本地拒绝，不得冒充已发送的请求。
                 val count = server.requests.size
@@ -4215,7 +4272,11 @@ class AgentRuntimeIntegrationTest {
             val readConfig = HttpToolConfigCodec.encode(HttpToolConnection(server.url))
             configs.save(connection.copy(configJson = readConfig))
             replies.add { ToolFixtureServer.Reply(body = "{}", status = 429) }
-            val read = http.test(id = tool.id, arguments = arguments) as ToolResult.RecoverableError
+            val read = http.test(
+                id = tool.id,
+                arguments = arguments,
+                expectedDigest = confirmedToolDigest(configs, tool.id),
+            ) as ToolResult.RecoverableError
             assertEquals(R.string.tool_settings_test_rate_limited, testErrorResource(read.code))
             assertTrue(replies.isEmpty())
         }
@@ -4252,22 +4313,26 @@ class AgentRuntimeIntegrationTest {
             )
 
             val http = get<HttpAgentTools>()
-            val first = http.test(tool.id, jsonObject("query" to "tea")) as ToolResult.Success
+            val confirmed = confirmedToolDigest(configs, tool.id)
+            val first =
+                http.test(tool.id, jsonObject("query" to "tea"), confirmed) as ToolResult.Success
             val cursor = first.data["remoteCursor"].asString
             assertEquals("p2", cursor)
             assertNull(first.nextCursor)
             assertFalse(first.data.has("nextPageOffset"))
 
             // 开放额外参数的契约也不能用本地偏移重放原请求。
-            val rejected = http.test(tool.id, jsonObject("query" to "tea", "page_offset" to 20))
+            val rejected =
+                http.test(tool.id, jsonObject("query" to "tea", "page_offset" to 20), confirmed)
             assertEquals(
                 ToolErrorCode.HTTP_INVALID_CURSOR,
                 (rejected as ToolResult.RecoverableError).code
             )
             assertEquals(1, server.requests.size)
             val second = http.test(
-                tool.id,
-                jsonObject("query" to "tea", "token" to cursor)
+                id = tool.id,
+                arguments = jsonObject("query" to "tea", "token" to cursor),
+                expectedDigest = confirmed,
             ) as ToolResult.Success
             assertEquals("second", second.data.getAsJsonArray("items").single().asString)
             assertFalse(second.data.has("remoteCursor"))

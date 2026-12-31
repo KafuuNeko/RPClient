@@ -1710,7 +1710,7 @@ internal class BackupV3Reader(
     private fun JSONObject.originalId(column: String): Long? =
         if (isNull(column)) null else optLong(column, 0L).takeIf { it > 0L }
 
-    /** 权威记忆必须能唯一追溯至原文档，不能由重新分配的主键补齐外键。 */
+    /** 记忆、会话运行和剧情都必须在重新分配主键前核实原始归属。 */
     private fun validateOriginalHosts() {
         // 在去重和分配之前统计来源，保留重复信息以识别歧义。
         val hosts = listOf(
@@ -1749,12 +1749,45 @@ internal class BackupV3Reader(
             row.requireOriginal("groupSummaryId", "group_chat_summaries")
         }
 
+        validateConversationHosts(originals)
+
         // 删除角色不应连带删除仍属于群聊的运行，按 SET NULL 清除原角色归属。
         val characters = originals.getValue("character")
         mTables["agent_runs"].orEmpty().forEach { row ->
             if (!row.isNull("characterId") && row.originalId("characterId") !in characters) {
                 row.put("characterId", JSONObject.NULL)
             }
+        }
+    }
+
+    /**
+     * 剧情和运行通过会话状态表关联。重复原号不能按文档排序任选一个继承者。
+     * @param originals 按单聊、群聊及各自消息表独立统计的原始主键次数。
+     */
+    private fun validateConversationHosts(originals: Map<String, Map<Long, Int>>) {
+        // 允许删除没有权威记忆的会话。缺失宿主的旧号已预留，孤立状态由恢复库清理。
+        val retained = mutableSetOf<String>()
+        for (row in mTables["conversation_agent_states"].orEmpty()) {
+            val chat = row.originalId("chatId")
+            val group = row.originalId("groupId")
+            require((chat == null) != (group == null)) { "Invalid conversation owner" }
+            val key = if (chat != null) "single/$chat" else "group/$group"
+            require(row.getString("conversationKey") == key) { "Inconsistent conversation key" }
+            val table = if (chat != null) "chat_sessions" else "group_chat_sessions"
+            val count = originals.getValue(table)[chat ?: requireNotNull(group)] ?: continue
+            require(count == 1) { "Ambiguous conversation owner in $table" }
+            retained.add(key)
+        }
+
+        // 剧情楼层没有外键，重复消息也不能由排序决定哪一条触发回滚。
+        for (row in mTables["scene_state_revisions"].orEmpty()) {
+            val key = row.getString("conversationKey")
+            if (key !in retained) continue
+            val id = row.originalId("effectiveAfterMessageId") ?: continue
+            val table = if (key.startsWith("group/")) "group_chat_messages" else "chat_messages"
+            require(
+                (originals.getValue(table)[id] ?: 0) <= 1
+            ) { "Ambiguous scene boundary in $table" }
         }
     }
 

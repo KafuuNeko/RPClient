@@ -14,6 +14,7 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolSchemaCodec
 import me.kafuuneko.rpclient.libs.llm.adapter.arrayOrNull
 import me.kafuuneko.rpclient.libs.llm.adapter.cleanString
 import me.kafuuneko.rpclient.libs.llm.adapter.objectOrNull
+import me.kafuuneko.rpclient.libs.llm.adapter.stringFragment
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolExchange
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolGenerationRequest
@@ -105,10 +106,6 @@ internal fun JsonObject.objects(key: String): List<JsonObject> {
 /** 关联 ID 及名称不可为空，诊断只包含固定字段名。 */
 internal fun JsonObject.required(key: String): String =
     cleanString(key).ifEmpty { throw LLMToolProtocolException("missing_$key") }
-
-/** 原样保留字符串增量，分片边界可能恰好截出参数中的字面量 null。 */
-internal fun JsonObject.stringFragment(key: String): String = get(key)
-    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
 
 /** 只在当前响应内追加协议声明为增量的文本。 */
 internal fun JsonObject.append(field: String, text: String) {

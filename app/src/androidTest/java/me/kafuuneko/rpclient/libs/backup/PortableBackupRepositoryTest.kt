@@ -840,6 +840,121 @@ class PortableBackupRepositoryTest {
         assertTrue(restored.targetInfo(local.target).recall)
     }
 
+    /** 含剧情的单聊与群聊必须在分配新主键前拒绝歧义，原库始终可读。 */
+    @Test
+    fun duplicateConversationOrSceneBoundaryIsRejectedBeforeReplacement(): Unit = runBlocking {
+        // 原会话有独立剧情，正文用于区分复制后改过的会话。
+        val character = primary.getCharacterDao().insertOrReplace(
+            Character(
+                name = "Archivist",
+                avatar = "",
+                characterTags = "[]",
+                description = "",
+                personality = "",
+                scenario = "",
+                firstMessages = "[]",
+                examplesOfDialogue = "",
+                postHistoryInstructions = "",
+            )
+        )
+        val files = FileRepository(context, primary)
+        val scenes = SceneStateRepository(
+            primary,
+            AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
+        )
+        val chats = ChatRepository(
+            primary, Gson(), MessageImageRepository(primary, files),
+            UserPersonaRepository(primary, files), MemoryRepository(primary), scenes
+        )
+        val id = chats.createSession(
+            character,
+            "Scene archive",
+            "",
+            lorebookEntryIds = emptyList(),
+            userPersonaId = 1
+        )
+        val conversation = ConversationRef.Single(id)
+        val floor = chats.createMessage(id, ChatMessage.Source.User, "Original message")
+        scenes.update(
+            conversation = conversation,
+            expectedRevision = 0,
+            changes = listOf(SceneStateChange(listOf("location"), JsonPrimitive("tower"))),
+            effectiveAfterMessageId = floor,
+        )
+        // 群聊与单聊允许使用相同的数字主键，但分别检查各自的消息及剧情。
+        val group = primary.getGroupChatSessionDao().insertOrReplace(
+            GroupChatSession(title = "Group archive", createTime = 1, latestTime = 1)
+        )
+        primary.getGroupChatMemberDao().insertOrIgnore(GroupChatMember(group, character, 0))
+        val message = primary.getGroupChatMessageDao().insertOrReplace(
+            GroupChatMessage(
+                sessionId = group, createTime = 1, source = GroupChatMessage.Source.User,
+                content = "Original message", speakerNameSnapshot = "User",
+            )
+        )
+        scenes.update(
+            conversation = ConversationRef.Group(group),
+            expectedRevision = 0,
+            changes = listOf(SceneStateChange(listOf("location"), JsonPrimitive("bridge"))),
+            effectiveAfterMessageId = message,
+        )
+        val backup = PortableBackupRepository(
+            context, primary, BackupArchiveRepository(context, primary)
+        )
+        val archive = File(root, "scene.zip")
+        backup.exportArchive(Uri.fromFile(archive))
+        val unpacked = File(root, "scene-archive").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+
+        // 只复制可编辑的文档，不改变通用表。每次拒绝后继续使用同一原库。
+        for (directory in listOf("chats", "group-chats")) {
+            checkDuplicateSceneDocuments(backup, unpacked, directory)
+            assertEquals(
+                "Original message",
+                primary.getChatMessageDao().getMessagesBySessionId(id).single().content
+            )
+            assertTrue(scenes.get(conversation).stateJson.contains("tower"))
+            assertTrue(scenes.get(ConversationRef.Group(group)).stateJson.contains("bridge"))
+        }
+        // 原件未复制时可以完成替库，两个会话保留各自的剧情。
+        backup.restoreArchive(Uri.fromFile(archive))
+        openPrimaryDatabase()
+        val dao = primary.getSceneStateDao()
+        assertTrue(requireNotNull(dao.get(conversation.key)).stateJson.contains("tower"))
+        assertTrue(requireNotNull(dao.get(ConversationRef.Group(group).key)).stateJson.contains("bridge"))
+    }
+
+    private suspend fun checkDuplicateSceneDocuments(
+        backup: PortableBackupRepository, unpacked: File, directory: String
+    ) {
+        val transcript = File(unpacked, directory).listFiles().orEmpty().single()
+        val original = transcript.readText()
+        assertTrue(original.contains("Original message"))
+        val invalid = File(root, "ambiguous.zip")
+        suspend fun expectRejection(reason: String) {
+            zipDirectory(unpacked, invalid)
+            val error =
+                runCatching { backup.restoreArchive(Uri.fromFile(invalid)) }.exceptionOrNull()
+            assertTrue(
+                error.toString(),
+                error is IllegalArgumentException && error.message.orEmpty().contains(reason)
+            )
+        }
+
+        // 不论副本排在原件前后，同一个原始 ID 都已无法安全归属。
+        for (name in listOf("000-copy.jsonl", "zzz-copy.jsonl")) {
+            val copy = File(transcript.parentFile, name)
+            copy.writeText(original.replace("Original message", "Different message"))
+            expectRejection("Ambiguous conversation owner")
+            assertTrue(copy.delete())
+        }
+        // 仅复制消息时会话仍然唯一，剧情边界仍需单独检查。
+        val line = original.lineSequence().single { it.contains("Original message") }
+        transcript.appendText("\n" + line.replace("Original message", "Different message") + "\n")
+        expectRejection("Ambiguous scene boundary")
+        transcript.writeText(original)
+    }
+
     @Test
     fun editedBooleanAndRemovedMiddleMessageRestoreWithSceneHistory(): Unit = runBlocking {
         val character = primary.getCharacterDao().insertOrReplace(

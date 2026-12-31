@@ -249,7 +249,8 @@ sealed interface ToolSettingsDialogState {
         val toolId: String,
         val toolName: String,
         val draft: ToolEditor? = null,
-        val connectionDigest: String? = null,
+        /** 已保存工具绑定完整运行契约，弹窗内冻结的草稿只需绑定连接。 */
+        val confirmedDigest: String,
         val isWrite: Boolean = false,
         val search: Boolean = false,
         val kind: String = HttpToolKind.Http,

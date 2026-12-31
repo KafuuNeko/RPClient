@@ -1,0 +1,322 @@
+--- a/app/src/androidTest/java/me/kafuuneko/rpclient/feature/agent/AgentConversationFlowTest.kt
++++ b/app/src/androidTest/java/me/kafuuneko/rpclient/feature/agent/AgentConversationFlowTest.kt
+@@ -17,6 +17,7 @@
+ import kotlinx.coroutines.runBlocking
+ import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.withTimeout
++import kotlinx.coroutines.withTimeoutOrNull
+ import me.kafuuneko.rpclient.R
+ import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
+ import me.kafuuneko.rpclient.feature.chat.ChatViewModel
+@@ -32,6 +33,10 @@
+ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiIntent
+ import me.kafuuneko.rpclient.feature.groupchat.presentation.GroupChatUiState
+ import me.kafuuneko.rpclient.feature.summarysettings.SummarySettingsActivity
++import me.kafuuneko.rpclient.feature.toolsettings.ToolSettingsViewModel
++import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsDialogState
++import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiIntent
++import me.kafuuneko.rpclient.feature.toolsettings.presentation.ToolSettingsUiState
+ import me.kafuuneko.rpclient.libs.AppModel
+ import me.kafuuneko.rpclient.libs.core.AppViewEvent
+ import me.kafuuneko.rpclient.libs.llm.model.ToolCallingSetting
+@@ -172,6 +177,137 @@
+         }
+     }
+
++    /** 测试弹窗打开后连接被其他页面修改，不得按旧的读操作确认执行新写入。 */
++    @Test
++    fun reviewChangedConnectionRequiresNewTestConfirmation() =
++        checkChangedConnection(cancel = false)
++
++    /** 已派发的写入若被取消，必须提示先核对结果。 */
++    @Test
++    fun reviewChangedConnectionCancellation() = checkChangedConnection(cancel = true)
++
++    private fun checkChangedConnection(cancel: Boolean): Unit = runBlocking {
++        val configs = mKoin.get<ToolConfigRepository>()
++        val received = CountDownLatch(1)
++        val release = CountDownLatch(1)
++        ToolFixtureServer {
++            received.countDown()
++            if (cancel) release.await(20, TimeUnit.SECONDS)
++            ToolFixtureServer.Reply("{}")
++        }.use { server ->
++            val endpoint = HttpToolConnection(url = server.url.replace("tool.fixture", "127.0.0.1"))
++            val connection = ToolConnection(
++                id = UUID.randomUUID().toString(), name = "Reader",
++                configJson = HttpToolConfigCodec.encode(endpoint),
++            )
++            val tool = configs.template(readUrl = false).copy(
++                connectionId = connection.id, name = "read_fixture", mappingJson = "{}",
++            )
++            configs.save(connection)
++            try {
++                // 经过实际的页面意图加载并保留已展示的只读测试。
++                configs.save(tool)
++                withModel(::ToolSettingsViewModel) { vm ->
++                    val states = vm.uiStateFlow.filterIsInstance<ToolSettingsUiState.Normal>()
++                    vm.emit(ToolSettingsUiIntent.Init())
++                    withTimeout(15_000) { states.first { !it.busy && it.content.tools.any { item -> item.id == tool.id } } }
++                    vm.emit(ToolSettingsUiIntent.OpenTestDialog(tool.id))
++                    val displayed = withTimeout(15_000) {
++                        states.first { !it.busy && it.dialog is ToolSettingsDialogState.Test }
++                    }.dialog as ToolSettingsDialogState.Test
++                    assertTrue(displayed.destination.startsWith("GET "))
++                    assertFalse(displayed.isWrite)
++                    // 通过同一设置仓库更新连接，原弹窗没有重新确认新的方法。
++                    val config = HttpToolConfigCodec.encode(endpoint.copy(method = "POST"))
++                    configs.save(connection.copy(configJson = config))
++                    vm.emit(ToolSettingsUiIntent.ChangeTestArguments("""{"query":"sample"}"""))
++                    vm.emit(ToolSettingsUiIntent.RunTest)
++                    // 等待服务端收到请求再取消，排除发出之前已停止的情况。
++                    val dispatched = cancel && withContext(Dispatchers.IO) {
++                        received.await(5, TimeUnit.SECONDS)
++                    }
++                    if (dispatched) vm.emit(ToolSettingsUiIntent.CancelTest)
++                    val completed = withTimeout(15_000) {
++                        states.first { (it.dialog as? ToolSettingsDialogState.Test)?.passed != null }
++                    }.dialog as ToolSettingsDialogState.Test
++                    if (dispatched) {
++                        assertEquals(listOf("POST / HTTP/1.1"), server.requests.map { it.target })
++                        assertEquals(
++                            "cancelled=" + (completed.statusRes == R.string.tool_settings_test_cancelled),
++                            R.string.tool_settings_test_write_unknown,
++                            completed.statusRes
++                        )
++                    } else {
++                        assertEquals(emptyList<String>(), server.requests.map { it.target })
++                    }
++                }
++            } finally {
++                release.countDown()
++                configs.deleteTool(tool.id)
++                configs.deleteConnection(connection.id)
++            }
++        }
++    }
++
++    /** 同一单聊由另一个页面停止后，发起页面也应结束等待。 */
++    @Test
++    fun reviewStopFromAnotherPage(): Unit = runBlocking {
++        AgentHttpServer { _, _ -> AgentHttpServer.Reply("", hold = true) }.use { server ->
++            configure(server)
++            val id = mChats.createSession(
++                characterId = mCharacter,
++                title = "Two pages",
++                userNote = "",
++                lorebookEntryIds = emptyList(),
++                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
++            )
++            val conversation = ConversationRef.Single(id)
++            try {
++                // 等本地服务确实收到请求，再让另一个页面接管停止动作。
++                mRuns.setEnabled(conversation, true)
++                withModel(::ChatViewModel) { first ->
++                    val states = first.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
++                    first.emit(ChatUiIntent.Init(id.toString()))
++                    withTimeout(15_000) { states.first { it.agentState.enabled } }
++                    first.emit(ChatUiIntent.ChangeInputDraft("Hello"))
++                    first.emit(ChatUiIntent.SendMessage)
++                    withTimeout(20_000) {
++                        server.requested.receive()
++                        states.first { it.conversationState.generationState == ChatGenerationState.Requesting }
++                    }
++                    withModel(::ChatViewModel) { second ->
++                        val other = second.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
++                        second.emit(ChatUiIntent.Init(id.toString()))
++                        withTimeout(15_000) { other.first { it.agentState.running } }
++                        second.emit(ChatUiIntent.StopGeneration)
++                        withTimeout(15_000) {
++                            server.disconnected.await()
++                            other.first { !it.agentState.running }
++                            states.first { !it.agentState.running }
++                        }
++                        // 允许异步刷新完成，再检查发起页面是否仍显示请求中。
++                        assertEquals(null, mRuns.active(conversation))
++                        withTimeoutOrNull(5_000) {
++                            states.first { it.conversationState.generationState == ChatGenerationState.Idle }
++                        }
++                        val stateAfterStop = states.first().conversationState.generationState
++                        // 本页再点停止可恢复，与彻底无法操作的故障区分开。
++                        if (stateAfterStop != ChatGenerationState.Idle) {
++                            first.emit(ChatUiIntent.StopGeneration)
++                            withTimeout(10_000) {
++                                states.first { it.conversationState.generationState == ChatGenerationState.Idle }
++                            }
++                        }
++                        assertEquals(ChatGenerationState.Idle, stateAfterStop)
++                    }
++                }
++            } finally {
++                mKoin.get<AgentRunManager>().stop(conversation)
++                mChats.deleteSession(id)
++            }
++        }
++    }
++
+     /** 运行完成与整页重载顺序不固定，正式回复出现后不能再追加同一任务的预览。 */
+     @Test
+     fun agentReplyDoesNotKeepLiveBubbleAfterCommit(): Unit = runBlocking {
+--- a/app/src/androidTest/java/me/kafuuneko/rpclient/libs/backup/PortableBackupRepositoryTest.kt
++++ b/app/src/androidTest/java/me/kafuuneko/rpclient/libs/backup/PortableBackupRepositoryTest.kt
+@@ -840,6 +840,102 @@
+         assertTrue(restored.targetInfo(local.target).recall)
+     }
+
++    /** 无记忆及正则绑定时，归档中复制的会话也不能因文件名靠前而继承原剧情。 */
++    @Test
++    fun reviewDuplicateChatKeepsOriginalSceneOwner() = checkSceneOwner(copyFirst = true)
++
++    /** 对照组只改副本文件名，让原会话先参与主键分配。 */
++    @Test
++    fun reviewDuplicateChatSortedLast() = checkSceneOwner(copyFirst = false)
++
++    private fun checkSceneOwner(copyFirst: Boolean): Unit = runBlocking {
++        // 原会话有独立剧情，正文用于区分复制后改过的会话。
++        val character = primary.getCharacterDao().insertOrReplace(
++            Character(
++                name = "Archivist",
++                avatar = "",
++                characterTags = "[]",
++                description = "",
++                personality = "",
++                scenario = "",
++                firstMessages = "[]",
++                examplesOfDialogue = "",
++                postHistoryInstructions = "",
++            )
++        )
++        val files = FileRepository(context, primary)
++        val scenes = SceneStateRepository(
++            primary,
++            AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
++        )
++        val chats = ChatRepository(
++            primary, Gson(), MessageImageRepository(primary, files),
++            UserPersonaRepository(primary, files), MemoryRepository(primary), scenes
++        )
++        val id = chats.createSession(
++            character,
++            "Scene archive",
++            "",
++            lorebookEntryIds = emptyList(),
++            userPersonaId = 1
++        )
++        val conversation = ConversationRef.Single(id)
++        val floor = chats.createMessage(id, ChatMessage.Source.User, "Original message")
++        scenes.update(
++            conversation = conversation,
++            expectedRevision = 0,
++            changes = listOf(SceneStateChange(listOf("location"), JsonPrimitive("tower"))),
++            effectiveAfterMessageId = floor,
++        )
++        // 只复制并编辑普通文档，保留备份附带的原始主键及通用表。
++        val backup = PortableBackupRepository(
++            context,
++            primary,
++            BackupArchiveRepository(context, primary)
++        )
++        val archive = File(root, "scene.zip")
++        backup.exportArchive(Uri.fromFile(archive))
++        val unpacked = File(root, "scene-archive").apply { mkdirs() }
++        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
++        val transcript = File(unpacked, "chats").listFiles().orEmpty().single()
++        val copy =
++            File(transcript.parentFile, if (copyFirst) "000-copy.jsonl" else "zzz-copy.jsonl")
++        assertEquals(copyFirst, copy.name < transcript.name)
++        val original = transcript.readText()
++        assertTrue(original.contains("Original message"))
++        copy.writeText(original.replace("Original message", "Different message"))
++        zipDirectory(unpacked, archive)
++        try {
++            backup.restoreArchive(Uri.fromFile(archive))
++        } catch (_: IllegalArgumentException) {
++            // 允许在替库之前拒绝歧义，原库仍须可读且归属不变。
++            assertEquals(id, primary.getChatSessionDao().getAllSessions().single().id)
++            assertEquals(
++                "Original message",
++                primary.getChatMessageDao().getMessagesBySessionId(id).single().content
++            )
++            assertTrue(
++                requireNotNull(
++                    primary.getSceneStateDao().get(conversation.key)
++                ).stateJson.contains("tower")
++            )
++            return@runBlocking
++        }
++        openPrimaryDatabase()
++        // 若选择接受有歧义的备份，不能把旧剧情接到副本上。
++        val sessions = primary.getChatSessionDao().getAllSessions()
++        assertEquals(2, sessions.size)
++        val messages = primary.getChatMessageDao()
++        val other = sessions.single { session ->
++            messages.getMessagesBySessionId(session.id).single().content == "Different message"
++        }
++        val scene = primary.getSceneStateDao().get(ConversationRef.Single(other.id).key)
++        assertEquals(null, scene)
++        val owner = sessions.single { it.id != other.id }
++        val retained = primary.getSceneStateDao().get(ConversationRef.Single(owner.id).key)
++        assertTrue(requireNotNull(retained).stateJson.contains("tower"))
++    }
++
+     @Test
+     fun editedBooleanAndRemovedMiddleMessageRestoreWithSceneHistory(): Unit = runBlocking {
+         val character = primary.getCharacterDao().insertOrReplace(
+--- a/app/src/test/java/me/kafuuneko/rpclient/libs/agent/ToolHttpEngineTest.kt
++++ b/app/src/test/java/me/kafuuneko/rpclient/libs/agent/ToolHttpEngineTest.kt
+@@ -258,6 +258,25 @@
+             }
+             assertEquals("DELETE / HTTP/1.1", server.requests.single().first)
+         }
++    }
++
++    /** 允许新目标接收同源写入，循环跳转不应向已有目标重复派发。 */
++    @Test
++    fun reviewWriteRedirectLoop(): Unit = runBlocking {
++        val received = listOf(307, 308).map { status ->
++            Fixture { Reply(body = "", status = status, location = "/") }.use { server ->
++                val config = HttpToolConnection(url = server.localUrl, method = "POST")
++                runCatching {
++                    ToolHttpEngine().execute(
++                        config = config,
++                        query = emptyMap(),
++                        body = "{}"
++                    )
++                }
++                server.requests.map { it.first }
++            }
++        }
++        assertEquals(List(2) { listOf("POST / HTTP/1.1") }, received)
+     }
+
+     /** 显式同源跳转允许复用原正文，新跳拥有独立的发送标记。 */
+--- a/app/src/test/java/me/kafuuneko/rpclient/libs/llm/adapter/StreamPartParserTest.kt
++++ b/app/src/test/java/me/kafuuneko/rpclient/libs/llm/adapter/StreamPartParserTest.kt
+@@ -19,6 +19,27 @@
+
+ /** 验证 OpenAI Compatible、Anthropic 与 Gemini 旧流式解析器保留纯换行与纯空白增量。 */
+ class StreamPartParserTest {
++    /** 有意义的字符串分片与合帧发送应产生同一段内容。 */
++    @Test
++    fun reviewPlainStreamLiteralNull() {
++        // 使用同一份正文和三个实际的普通流解析器。
++        val cases = listOf(
++            ::parseOpenAIStreamParts to """data: {"choices":[{"delta":{"content":"VALUE"}}]}""",
++            ::parseAnthropicStreamParts to """data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"VALUE"}}""",
++            ::parseGeminiStreamParts to """data: {"candidates":[{"content":{"parts":[{"text":"VALUE"}]}}]}""",
++        )
++
++        fun render(parts: List<String>) = cases.map { (parser, pattern) ->
++            val mapper =
++                LLMStreamPartMapper(includeReasoningInContent = false, captureReasoning = false)
++            val lines = parts.map { pattern.replace("VALUE", it) }
++            collectEvents(lines, parser, mapper).filterIsInstance<LLMStreamEvent.Delta>()
++                .joinToString(separator = "") { it.content }
++        }
++        // 单帧输出作为对照，排除原始文本本身不受支持的情况。
++        assertEquals(render(listOf("a=null.")), render(listOf("a=", "null", ".")))
++    }
++
+     /** 流内策略或权限拒绝不可重试，未知错误不泄漏服务端明文。 */
+     @Test
+     fun rejectionCodesSurviveStreamParsing() {

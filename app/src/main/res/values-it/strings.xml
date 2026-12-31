@@ -1962,6 +1962,7 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_target_query">Query</string>
     <string name="tool_settings_test_auth_failed">Autenticazione fallita (401/403). Controlla la credenziale associata e le impostazioni.</string>
     <string name="tool_settings_test_cancel">Annulla richiesta</string>
+    <string name="tool_settings_test_changed">Lo strumento o la connessione è cambiato. Riapri la finestra di test per verificare la richiesta.</string>
     <string name="tool_settings_test_write_unknown">Il server potrebbe aver elaborato la richiesta. Controlla il risultato prima di decidere se riprovare.</string>
     <string name="tool_settings_test_cancelled">Richiesta di test annullata.</string>
     <string name="tool_settings_test_rate_limited">Limite di richieste raggiunto sul server (429). Riprova più tardi.</string>

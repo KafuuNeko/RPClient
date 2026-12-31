@@ -199,7 +199,7 @@ internal fun JSONArray.joinStringFields(field: String, type: String? = null): St
         for (index in 0 until length()) {
             val block = optJSONObject(index) ?: continue
             if (type == null || block.optString("type") == type) {
-                append(block.optString(field))
+                append(block.optContentString(field))
             }
         }
     }
@@ -248,17 +248,20 @@ internal fun JsonObject.arrayOrNull(name: String): JsonArray? {
     return element.takeIf { it.isJsonArray }?.asJsonArray
 }
 
-/** 将缺失、JSON null 或伪 null 字符串统一读取为空文本。 */
+/** 元数据兼容部分网关的伪空值，不用于正文、推理或工具参数。 */
 internal fun JsonObject.cleanString(name: String): String {
     val element = get(name) ?: return ""
     if (!element.isJsonPrimitive) return ""
-    return cleanContentString(element.asString)
-}
-
-/** 清理兼容网关返回的伪 null 文本，供流式与非流式解析共享。 */
-internal fun cleanContentString(value: String): String {
+    val value = element.asString
     return if (value.equals(other = "null", ignoreCase = true)) "" else value
 }
+
+/** 正文和参数按 JSON 类型读取，分帧可能恰好截出字面量 null 或纯空白。 */
+internal fun JsonObject.stringFragment(key: String): String = get(key)
+    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
+
+/** 完整响应与增量使用相同的文本语义，避免把 JSON 空值转换为正文。 */
+internal fun JSONObject.optContentString(name: String): String = (opt(name) as? String).orEmpty()
 
 /** 安全读取 Gson 对象中的布尔值。 */
 internal fun JsonObject.booleanOrFalse(name: String): Boolean {

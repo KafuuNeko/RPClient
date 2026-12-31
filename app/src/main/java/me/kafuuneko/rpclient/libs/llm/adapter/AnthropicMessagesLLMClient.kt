@@ -319,15 +319,11 @@ private fun JsonObject.anthropicUsageFromContainer(): LLMUsage? {
 private fun JsonObject.toAnthropicProviderPart(rawChunk: String): LLMProviderStreamPart? {
     // 纯换行与空白增量属于有效排版，仅过滤空字符串而非 isNotBlank
     return when (cleanString("type")) {
-        "thinking", "thinking_delta" -> cleanString("thinking")
+        "thinking", "thinking_delta" -> stringFragment("thinking")
             .takeIf { text -> text.isNotEmpty() }
             ?.let { text -> LLMProviderStreamPart.Reasoning(text, rawChunk) }
 
-        "text", "text_delta" -> cleanString("text")
-            .takeIf { text -> text.isNotEmpty() }
-            ?.let { text -> LLMProviderStreamPart.Text(text, rawChunk) }
-
-        else -> cleanString("text")
+        else -> stringFragment("text")
             .takeIf { text -> text.isNotEmpty() }
             ?.let { text -> LLMProviderStreamPart.Text(text, rawChunk) }
     }

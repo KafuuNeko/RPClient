@@ -16,6 +16,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.HttpToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolInvoker
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolMapping
 import me.kafuuneko.rpclient.libs.agent.connection.HttpToolResultCodec
+import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigCodec
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigurationStatus
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
@@ -202,6 +203,10 @@ class DefaultSearchToolsTest {
                 val query = "a&b +中文"
                 val result = http.test(
                     id = tool.id,
+                    expectedDigest = ToolConfigCodec.definition(
+                        rebound,
+                        configs.connection(connection.id)
+                    ).configurationDigest,
                     arguments = jsonObject("query" to query)
                 ) as ToolResult.Success
                 val request = server.requests.single()

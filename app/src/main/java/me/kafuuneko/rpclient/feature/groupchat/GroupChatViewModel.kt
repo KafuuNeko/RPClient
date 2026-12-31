@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.AgentUiCoordinator
 import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
@@ -741,6 +742,23 @@ class GroupChatViewModel :
             ),
             dialogState = dialogState,
         )
+    }
+
+    /**
+     * 外部停止只取消应用任务，仍在等待它的页面需要释放本地生成标记。
+     * @param sessionId 被取消任务所属的会话。
+     */
+    private suspend fun releaseCancelledAgentWait(sessionId: Long) {
+        // 让立即取消的任务也完成 Job 登记。离页或本页主动取消时由原入口收尾。
+        yield()
+        if (mSessionId != sessionId || mGenerationJob !== currentCoroutineContext()[Job]) return
+        val ui = getOrNull<GroupChatUiState.Normal>() ?: return
+        if (ui.conversationState.generationState !is GroupChatGenerationState.Generating) return
+        // 只撤下本轮等待，保留最新消息、草稿和其他页面新开的运行面板。
+        clearReplyRetry()
+        ui.copy(
+            conversationState = ui.conversationState.copy(generationState = GroupChatGenerationState.Idle),
+        ).setup()
     }
 
     /** 丢弃旧恢复目标，同时撤下仍显示在失败状态中的重试标记。 */
@@ -3664,6 +3682,10 @@ class GroupChatViewModel :
                 // 恢复 UI 为空闲状态
                 refreshState(generationState = GroupChatGenerationState.Idle)
             }.onFailure { throwable ->
+                if (agent != null && throwable is CancellationException) {
+                    releaseCancelledAgentWait(sessionId)
+                    return@launch
+                }
                 // 普通流式回复在页面收尾，Agent 批次的片段及重试上下文由运行层一并交回。
                 val persistedPartial = persistOrDeleteStreamingMessage()
                 if (persistedPartial != null && mReplyRetryContext?.sessionId == sessionId) {

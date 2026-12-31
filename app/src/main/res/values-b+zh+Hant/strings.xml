@@ -1959,6 +1959,7 @@
     <string name="tool_settings_target_query">查詢參數</string>
     <string name="tool_settings_test_auth_failed">驗證失敗（401/403），請檢查綁定的憑證與驗證設定。</string>
     <string name="tool_settings_test_cancel">取消請求</string>
+    <string name="tool_settings_test_changed">工具或連線已變更，請重新開啟測試視窗核對請求。</string>
     <string name="tool_settings_test_write_unknown">遠端可能已執行此請求，請先核對結果再決定是否重試。</string>
     <string name="tool_settings_test_cancelled">已取消測試請求。</string>
     <string name="tool_settings_test_rate_limited">遠端服務限流（429），請稍後再試。</string>

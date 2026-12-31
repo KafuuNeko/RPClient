@@ -2,7 +2,9 @@
 
 [八份完整 Prompt](prompts.md) · [逐文件清单](scope.tsv)
 
-每组交给一个独立会话，共八份报告。已排除历史审计报告。分工只针对固定快照，尚未执行实际审计。
+**审计进展**　[原始合并报告](final-review.md) · [三批修复归档](fix-plan.md) · [复审与补修](post-fix-review.md) · [终审问题（767dc9ad）](final-fix-audit-767dc9ad.md) · [终审问题修复与验证](final-fix-results.md)
+
+以下保留原始分工。每组交给一个独立会话，共八份报告。已排除历史审计报告，分工只针对固定快照。
 
 ## 派发方式
 

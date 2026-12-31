@@ -17,6 +17,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -94,6 +97,8 @@ class ChatSettingsPersistenceTest {
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             field(R.string.title).assertTextContains("Draft title")
+            // 恢复后标题框可能仍持有输入焦点，先等可见区域恢复再滚动到同一列表项的底部。
+            hideKeyboardBeforeScroll(scenario)
             val restore = hasText(mContext.getString(R.string.restore_previous_summary))
             rule.onNode(hasScrollToIndexAction()).performScrollToNode(restore)
             rule.onNode(restore).performScrollTo().assertIsDisplayed().performClick()
@@ -179,6 +184,23 @@ class ChatSettingsPersistenceTest {
     private fun requestLeave() {
         rule.onNode(hasContentDescription(mContext.getString(R.string.back))).performClick()
         rule.onNodeWithText(mContext.getString(R.string.chat_save_settings_message)).assertExists()
+    }
+
+    /** 输入法动画由系统驱动，Compose 空闲时窗口可见区域仍可能变化。 */
+    private fun hideKeyboardBeforeScroll(scenario: ActivityScenario<ChatActivity>) {
+        val ime = WindowInsetsCompat.Type.ime()
+        scenario.onActivity {
+            WindowCompat.getInsetsController(it.window, it.window.decorView).hide(ime)
+        }
+        rule.waitUntil(10_000) {
+            var hidden = false
+            scenario.onActivity {
+                hidden =
+                    ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(ime) == false
+            }
+            hidden
+        }
+        rule.waitForIdle()
     }
 
     /** 滚动到设置表单字段后返回其语义节点。 */
