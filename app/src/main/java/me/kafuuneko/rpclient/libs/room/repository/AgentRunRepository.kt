@@ -668,12 +668,9 @@ class AgentRunRepository(
      */
     suspend fun recoverInterrupted(now: Long = System.currentTimeMillis()) =
         mDatabase.withTransaction {
-            // 旧版本可能在正文和任务终态的两次提交之间退出，此时正文已经完整保存。
+            // 正文和终态在同一事务中提交，冷启动时只有等待输入的运行可以续跑。
             mDao.activeRuns().forEach { run ->
                 when {
-                    run.state == AgentRunState.Committing && run.messageId != null ->
-                        mDao.interrupt(run, AgentRunState.Completed)
-
                     run.state != AgentRunState.WaitingForUser ->
                         mDao.interrupt(run, AgentRunState.Interrupted)
 

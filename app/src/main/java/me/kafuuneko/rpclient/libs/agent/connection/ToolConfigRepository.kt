@@ -59,18 +59,17 @@ class ToolConfigRepository(
         Unit
     }
 
-    /** 首次启动时保存默认搜索工具，保留用户已有的配置和删除记录。 */
+    /** 首次启动在同一事务内安装网页读取器和搜索来源，提交后才记录初始化完成。 */
     internal suspend fun initializeDefaultSearchTools() {
-        if (AppModel.defaultSearchToolsInitialized && AppModel.defaultReaderInitialized) return
+        if (AppModel.defaultSearchToolsInitialized) return
 
         mutate {
-            // 固定 ID 与名称检查让数据库提交后、偏好落盘前中断的初始化可以安全重试。
+            // 数据库提交后、偏好落盘前可能中断，重试时保留同名或同 ID 的工具。
             val existing = mDao.tools()
-            if (!AppModel.defaultReaderInitialized) {
-                val reader = template(readUrl = true).copy(id = DefaultSearchToolPresets.READER_ID)
-                if (existing.none { it.id == reader.id || it.name == reader.name }) saveTool(reader)
-            }
-            if (AppModel.defaultSearchToolsInitialized) return@mutate
+            val reader = template(readUrl = true).copy(id = DefaultSearchToolPresets.READER_ID)
+            if (existing.none { it.id == reader.id || it.name == reader.name }) saveTool(reader)
+
+            // 仅为尚未安装的搜索来源补齐连接，避免覆盖用户配置。
             for (preset in DefaultSearchToolPresets.all) {
                 val tool = preset.tool
                 if (existing.any { it.id == tool.id || it.name == tool.name }) continue
@@ -79,7 +78,6 @@ class ToolConfigRepository(
                 saveTool(tool)
             }
         }
-        AppModel.defaultReaderInitialized = true
         AppModel.defaultSearchToolsInitialized = true
     }
 

@@ -39,52 +39,54 @@ import org.junit.runner.RunWith
 /** 验证默认配置可以通过普通 HTTP 工具入口完成请求及 DuckDuckGo 结果映射。 */
 @RunWith(AndroidJUnit4::class)
 class DefaultSearchToolsTest {
-    /** 新增读取模板只执行一次，不会恢复已删除的搜索来源或用户停用的读取器。 */
+    /** 首次安装后重试保留停用设置，后续启动也不补回用户删除的工具。 */
     @Test
-    fun readerInitializesIndependentlyAndPreservesDeletion(): Unit = runBlocking {
+    fun defaultWebToolsPreserveUserChoicesAcrossRestarts(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val previousSearch = AppModel.defaultSearchToolsInitialized
-        val previousReader = AppModel.defaultReaderInitialized
+        val previousInitialization = AppModel.defaultSearchToolsInitialized
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
+            // 全新安装同时提供网页读取和搜索，读取器不需要绑定搜索连接。
             val configs = ToolConfigRepository(db, BuiltinToolRegistrations.catalog)
-            AppModel.defaultSearchToolsInitialized = true
-            AppModel.defaultReaderInitialized = false
+            AppModel.defaultSearchToolsInitialized = false
             configs.initializeDefaultSearchTools()
-            val reader = configs.tools().single()
-            assertEquals("read_url", reader.name)
+            val initial = configs.tools()
+            val reader = initial.single { it.name == "read_url" }
+            val search = initial.single { it.name == "duckduckgo_search" }
             assertTrue(reader.enabled)
             assertNull(reader.connectionId)
-            // 模拟事务完成、初始化标志尚未保存的重试。
+
+            // 模拟数据库已提交、偏好尚未落盘，重试不能覆盖已有工具。
             configs.save(reader.copy(enabled = false))
-            AppModel.defaultReaderInitialized = false
+            AppModel.defaultSearchToolsInitialized = false
             configs.initializeDefaultSearchTools()
-            assertFalse(configs.tools().single().enabled)
+            assertFalse(requireNotNull(configs.tool(reader.id)).enabled)
+            assertEquals(initial.size, configs.tools().size)
+
+            // 正常重启只使用用户留下的来源和读取器。
             configs.deleteTool(reader.id)
+            configs.deleteTool(search.id)
             configs.initializeDefaultSearchTools()
-            assertTrue(configs.tools().isEmpty())
+            assertNull(configs.tool(reader.id))
+            assertNull(configs.tool(search.id))
         } finally {
-            AppModel.defaultReaderInitialized = previousReader
-            AppModel.defaultSearchToolsInitialized = previousSearch
+            AppModel.defaultSearchToolsInitialized = previousInitialization
             db.close()
         }
     }
 
-    /** 已有工具、重试、编辑与删除都应保留用户配置，预置项可以直接执行。 */
+    /** 安装预置工具时保留同名自定义读取器，搜索可执行且尊重用户后续编辑和删除。 */
     @Test
     fun presetRunsThroughTheHttpToolAndRespectsUserChanges(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val previousInitialization = AppModel.defaultSearchToolsInitialized
-        val previousReader = AppModel.defaultReaderInitialized
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val configs = ToolConfigRepository(db, BuiltinToolRegistrations.catalog)
             val existing = configs.template(readUrl = true)
             configs.save(existing)
 
-            // 用已有自定义工具的数据库模拟首次启动，再模拟偏好落盘前中断。
-            AppModel.defaultSearchToolsInitialized = false
-            configs.initializeDefaultSearchTools()
+            // 已有同名读取器时，首次启动仍需安装搜索来源。
             AppModel.defaultSearchToolsInitialized = false
             configs.initializeDefaultSearchTools()
             assertEquals(existing.name, configs.tool(existing.id)?.name)
@@ -256,7 +258,6 @@ class DefaultSearchToolsTest {
             assertNull(configs.connection(connection.id))
         } finally {
             AppModel.defaultSearchToolsInitialized = previousInitialization
-            AppModel.defaultReaderInitialized = previousReader
             db.close()
         }
     }

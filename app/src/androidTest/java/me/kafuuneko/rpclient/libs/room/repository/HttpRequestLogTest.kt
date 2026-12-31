@@ -132,7 +132,7 @@ class HttpRequestLogTest {
                 McpEndpoint.binding(
                     url = url,
                     bearer = "fixture-key",
-                    custom = ""
+                    customHeaders = emptyList()
                 )
             )
             McpClient(endpoint, mApp.koin.get()).use { it.connect() }

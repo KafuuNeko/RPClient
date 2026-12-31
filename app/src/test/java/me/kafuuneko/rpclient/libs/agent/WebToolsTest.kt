@@ -148,7 +148,7 @@ class WebToolsTest {
         assertFalse(error.hint.orEmpty().contains("fields=[]"))
     }
 
-    /** 配置阶段和运行阶段都应拒绝不可执行的网页参数，旧模板也不能走隐式类型转换。 */
+    /** 配置和运行阶段都应拒绝类型不符的网页参数。 */
     @Test
     fun readerRejectsInvalidArgumentShapes() {
         val reader = ToolDefinition(
@@ -156,7 +156,7 @@ class WebToolsTest {
             parametersJson = DefaultSearchToolPresets.READER_SCHEMA,
             kind = "ReadUrl",
         )
-        // 用户可以编辑默认模板，运行时还需处理允许额外属性的历史模板。
+        // 编辑读取器时不能将已知参数改为无法执行的类型。
         for (key in listOf("url", "select", "find", "fields")) {
             val schema = ToolConfigCodec.parse(reader.parametersJson)
             schema.getAsJsonObject("properties").add(key, jsonObject("type" to "integer"))

@@ -42,7 +42,6 @@ import me.kafuuneko.rpclient.libs.agent.connection.ToolConfigRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolCredentialRepository
 import me.kafuuneko.rpclient.libs.agent.connection.ToolHttpEngine
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.MCP_CALL_RESULT_LIMIT
-import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpEndpoint
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpErrorCode
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpException
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
@@ -410,7 +409,7 @@ class AgentRuntimeIntegrationTest {
             val started = runCatching { mManager.run(input(provider(server))) }
             assertTrue(started.exceptionOrNull() is AgentWaitingForUser)
             val waiting = requireNotNull(mManager.waiting(mConversation))
-            // 直接构造旧库中已改写正文、仍保留原检查点的状态。
+            // 直接改写正文，单独验证恢复时的历史校验能否撤销过期提问。
             mDatabase.getChatMessageDao().updateMessageContent(id, "Go west.")
             val failure = runCatching {
                 mManager.resume(
@@ -3448,6 +3447,31 @@ class AgentRuntimeIntegrationTest {
             }
         }
 
+    /** 通过正式编辑入口保存本机测试服务，启用时仍需核对刷新后的目录修订。 */
+    private suspend fun McpRepository.saveFixtureServer(
+        endpoint: ToolFixtureServer,
+        name: String,
+        bearer: String = "",
+    ): String = saveServer(
+        // 本机测试服务只在回环地址监听，连接仍需经过正式地址校验。
+        McpServerSaveInput(
+            existingId = null,
+            name = name,
+            url = endpoint.url.replace("tool.fixture", "127.0.0.1"),
+            transport = McpTransportType.StreamableHttp,
+            bearerMode = McpSecretEditMode.Replace,
+            bearerValue = bearer,
+            headersMode = McpSecretEditMode.Clear,
+            customHeaders = emptyList(),
+        )
+    )
+
+    /** 按当前可见的目录修订启用服务，避免测试绕过用户核准。 */
+    private suspend fun McpRepository.enableCurrentCatalog(serverId: String) {
+        val summary = summaries().single { it.id == serverId }
+        setEnabled(id = serverId, enabled = true, expectedCatalogRevision = summary.catalogRevision)
+    }
+
     /** 单页均可接收但合并目录超限时，刷新不能覆盖已核准的可读快照。 */
     @Test
     fun oversizedMergedCatalogPreservesApprovedSnapshot(): Unit = runBlocking {
@@ -3496,31 +3520,24 @@ class AgentRuntimeIntegrationTest {
             )
         }.use { endpoint ->
             val repo = get<McpRepository>()
-            repo.save(
-                null, "Catalog", McpEndpoint.binding(
-                    url = endpoint.url.replace("tool.fixture", "127.0.0.1"),
-                    bearer = "",
-                    custom = ""
-                )
-            )
-            val row = repo.listings().single().connection
+            val serverId = repo.saveFixtureServer(endpoint, name = "Catalog")
             try {
                 // 先启用小目录，再让两个辅助列表各自接近总预算的一半。
-                repo.refresh(row)
-                repo.enable(row, true)
-                val before = requireNotNull(repo.detail(row.id))
+                repo.refreshById(serverId)
+                repo.enableCurrentCatalog(serverId)
+                val before = requireNotNull(repo.detail(serverId))
                 assertTrue(before.tools.single().approved)
                 assertEquals(1, before.prompts.size)
                 assertEquals(1, before.resources.size)
                 description = "界".repeat(185000)
-                val failure = runCatching { repo.refreshById(row.id) }.exceptionOrNull()
+                val failure = runCatching { repo.refreshById(serverId) }.exceptionOrNull()
                 assertEquals(McpErrorCode.CatalogLimitExceeded, (failure as? McpException)?.code)
                 // 分别检查内存和磁盘，不能只有当前进程看起来正常。
-                assertEquals(before, repo.detail(row.id))
+                assertEquals(before, repo.detail(serverId))
                 repo.reset()
-                assertEquals(before, repo.detail(row.id))
+                assertEquals(before, repo.detail(serverId))
             } finally {
-                repo.deleteById(row.id)
+                repo.deleteById(serverId)
             }
         }
     }
@@ -3540,17 +3557,10 @@ class AgentRuntimeIntegrationTest {
             ToolFixtureServer.Reply("""{"jsonrpc":"2.0","id":${message["id"]},"result":$result}""")
         }.use { endpoint ->
             val repo = get<McpRepository>()
-            repo.save(
-                null, "Write", McpEndpoint.binding(
-                    url = endpoint.url.replace("tool.fixture", "127.0.0.1"),
-                    bearer = "",
-                    custom = "",
-                )
-            )
-            val row = repo.listings().single().connection
+            val serverId = repo.saveFixtureServer(endpoint, name = "Write")
             try {
-                repo.refresh(row)
-                repo.enable(row, true)
+                repo.refreshById(serverId)
+                repo.enableCurrentCatalog(serverId)
                 val name = repo.tools().single().definition.name
                 mRuns.updateTestPolicy {
                     it.copy(
@@ -3594,7 +3604,7 @@ class AgentRuntimeIntegrationTest {
                     canContinue = false
                 )
             } finally {
-                repo.deleteById(row.id)
+                repo.deleteById(serverId)
             }
         }
     }
@@ -3660,20 +3670,12 @@ class AgentRuntimeIntegrationTest {
             )
         }.use { endpoint ->
             val repo = get<McpRepository>()
-            repo.save(
-                null,
-                "Map server",
-                McpEndpoint.binding(
-                    url = endpoint.url.replace("tool.fixture", "127.0.0.1"),
-                    bearer = "test-token",
-                    custom = ""
-                )
-            )
-            val row = repo.listings().single().connection
+            val serverId =
+                repo.saveFixtureServer(endpoint, name = "Map server", bearer = "test-token")
             try {
-                repo.refresh(row)
+                repo.refreshById(serverId)
                 assertTrue(repo.tools().isEmpty())
-                repo.enable(row, true)
+                repo.enableCurrentCatalog(serverId)
                 repo.reset()
                 val tool = repo.tools().single().definition
                 mRuns.updateTestPolicy {
@@ -3764,16 +3766,15 @@ class AgentRuntimeIntegrationTest {
                 // 目录变化后稳定 ID 保留，旧指纹不再进入任何模型请求。
                 mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools()) }
                 description = "Updated map contract"
-                val enabled = repo.listings().single().connection
                 val previousRevision = repo.summaries().single().catalogRevision
-                repo.refresh(enabled)
+                repo.refreshById(serverId)
                 val changed = repo.tools().single().definition
                 assertEquals(tool.toolId, changed.toolId)
                 assertFalse(tool.configurationDigest == changed.configurationDigest)
                 val pendingSummary = repo.summaries().single()
                 assertTrue(pendingSummary.hasPendingReview)
                 assertEquals(1, pendingSummary.unapprovedToolCount)
-                assertFalse(requireNotNull(repo.detail(enabled.id)).tools.single().approved)
+                assertFalse(requireNotNull(repo.detail(serverId)).tools.single().approved)
                 AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("done")) }.use { model ->
                     mManager.run(input(provider(model)))
                     assertFalse(model.requests.first().toString().contains(tool.name))
@@ -3781,34 +3782,34 @@ class AgentRuntimeIntegrationTest {
                 // 手动核准当前目录后，无需关闭重开即可恢复进入模型请求。
                 val stale = runCatching {
                     repo.approveCatalogById(
-                        enabled.id,
+                        serverId,
                         previousRevision
                     )
                 }.exceptionOrNull()
                 assertEquals(McpErrorCode.CatalogChanged, (stale as McpException).code)
                 val staleEnable = runCatching {
                     repo.setEnabled(
-                        id = enabled.id,
+                        id = serverId,
                         enabled = true,
                         expectedCatalogRevision = previousRevision
                     )
                 }.exceptionOrNull()
                 assertEquals(McpErrorCode.CatalogChanged, (staleEnable as McpException).code)
                 assertTrue(repo.summaries().single().hasPendingReview)
-                repo.approveCatalogById(enabled.id, pendingSummary.catalogRevision)
+                repo.approveCatalogById(serverId, pendingSummary.catalogRevision)
                 val approvedSummary = repo.summaries().single()
                 assertFalse(approvedSummary.hasPendingReview)
                 assertEquals(0, approvedSummary.unapprovedToolCount)
-                assertTrue(requireNotNull(repo.detail(enabled.id)).tools.single().approved)
+                assertTrue(requireNotNull(repo.detail(serverId)).tools.single().approved)
                 AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("done")) }.use { model ->
                     mManager.run(input(provider(model)))
                     assertTrue(model.requests.first().toString().contains(changed.name))
                 }
-                repo.enable(enabled, false)
+                repo.setEnabled(id = serverId, enabled = false, expectedCatalogRevision = null)
                 assertTrue(repo.tools().isEmpty())
                 assertEquals(expectedCalls, methods.count { it == "tools/call" })
             } finally {
-                repo.delete(repo.listings().single().connection)
+                repo.deleteById(serverId)
             }
         }
     }
@@ -3968,15 +3969,12 @@ class AgentRuntimeIntegrationTest {
     @Test
     fun defaultSearchAndReaderShareOneBoundedWebWorkflow(): Unit = runBlocking {
         val configurations = get<ToolConfigRepository>()
-        val previousSearch = AppModel.defaultSearchToolsInitialized
-        val previousReader = AppModel.defaultReaderInitialized
+        val previousInitialization = AppModel.defaultSearchToolsInitialized
         try {
             AppModel.defaultSearchToolsInitialized = false
-            AppModel.defaultReaderInitialized = false
             configurations.initializeDefaultSearchTools()
         } finally {
-            AppModel.defaultSearchToolsInitialized = previousSearch
-            AppModel.defaultReaderInitialized = previousReader
+            AppModel.defaultSearchToolsInitialized = previousInitialization
         }
         mRuns.updateTestPolicy { it.copy(toolOverridesJson = mRuns.onlyTestTools(ToolDiscovery.ID)) }
         // 所有流量只进入本地合成服务器，搜索和网页请求使用相互隔离的连接。
@@ -4699,10 +4697,11 @@ class AgentRuntimeIntegrationTest {
             val meta = requireNotNull(repo.editorMeta(id))
             assertEquals("https://a.example.org/mcp", meta.url)
             assertTrue(meta.hasExistingQuery)
-            val ref = repo.listings().single().connection.credentialRef
+            val connections = mDatabase.getMcpConnectionDao()
+            val ref = requireNotNull(connections.find(id)?.credentialRef)
             val edit = input.copy(existingId = id, name = "Renamed", url = "  ${meta.url}  ")
             repo.saveServer(edit)
-            assertEquals(ref, repo.listings().single().connection.credentialRef)
+            assertEquals(ref, connections.find(id)?.credentialRef)
             suspend fun reject(draft: McpServerSaveInput, expected: McpErrorCode) {
                 val error = runCatching { repo.saveServer(draft) }.exceptionOrNull() as McpException
                 assertEquals(expected, error.code)
@@ -4730,7 +4729,7 @@ class AgentRuntimeIntegrationTest {
             val cleared = requireNotNull(repo.editorMeta(id))
             assertFalse(cleared.hasExistingQuery)
             // 没有旧查询串时默认允许输入参数，纯改名也不能改变原绑定。
-            val clearedRef = repo.listings().single().connection.credentialRef
+            val clearedRef = requireNotNull(connections.find(id)?.credentialRef)
             repo.saveServer(
                 edit.copy(
                     name = "Again",
@@ -4738,7 +4737,7 @@ class AgentRuntimeIntegrationTest {
                     queryMode = McpSecretEditMode.Replace
                 )
             )
-            assertEquals(clearedRef, repo.listings().single().connection.credentialRef)
+            assertEquals(clearedRef, connections.find(id)?.credentialRef)
         } finally {
             repo.deleteById(id)
         }

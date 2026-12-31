@@ -233,6 +233,7 @@ class McpClientTest {
         }
     }
 
+    /** 验证 SSE 协商只接受同源端点，并能将事件流中的响应交给对应请求。 */
     @Test
     fun legacySseTransportNegotiatesEndpointEnforcesSameOriginAndDispatchesResponses(): Unit =
         runBlocking {
@@ -312,7 +313,7 @@ class McpClientTest {
                 val binding = McpEndpoint.binding(
                     url = "http://127.0.0.1:${server.address.port}/sse",
                     bearer = "",
-                    custom = "",
+                    customHeaders = emptyList(),
                     transport = McpTransportType.LegacySse,
                 )
                 val client = McpClient(McpEndpoint.decode(binding))
@@ -347,7 +348,7 @@ class McpClientTest {
                 val evilBinding = McpEndpoint.binding(
                     url = "http://127.0.0.1:${server.address.port}/evil-sse",
                     bearer = "",
-                    custom = "",
+                    customHeaders = emptyList(),
                     transport = McpTransportType.LegacySse,
                 )
                 val evilClient = McpClient(McpEndpoint.decode(evilBinding))
@@ -402,7 +403,7 @@ class McpClientTest {
         try {
             val binding = McpEndpoint.binding(
                 url = "http://127.0.0.1:${server.address.port}/events",
-                bearer = "", custom = "", transport = McpTransportType.LegacySse,
+                bearer = "", customHeaders = emptyList(), transport = McpTransportType.LegacySse,
             )
             McpTransport(McpEndpoint.decode(binding)).openSseSession().use { session ->
                 suspend fun request(id: Int, limit: Int) = session.send(
@@ -454,7 +455,7 @@ class McpClientTest {
                 McpEndpoint.binding(
                     url = "http://127.0.0.1:${server.address.port}/stalled-sse",
                     bearer = "",
-                    custom = "",
+                    customHeaders = emptyList(),
                     transport = McpTransportType.LegacySse,
                 )
             )
@@ -474,7 +475,7 @@ class McpClientTest {
                 McpEndpoint.binding(
                     url = "http://127.0.0.1:${server.address.port}/stalled-sse?cancel=1",
                     bearer = "",
-                    custom = "",
+                    customHeaders = emptyList(),
                     transport = McpTransportType.LegacySse,
                 )
             )
@@ -765,6 +766,7 @@ class McpClientTest {
             }
         }
 
+    /** 校验明文连接的地址范围与脱敏规则，保留普通工具文案。 */
     @Test
     fun fixedMcpRequiresHttpsOnlyOutsideLocalNetworkAndRedactsSecrets() {
         val publicEndpoint = McpEndpoint.decode(
@@ -779,7 +781,7 @@ class McpClientTest {
             McpEndpoint.binding(
                 url = "http://nas.local/mcp",
                 bearer = "",
-                custom = ""
+                customHeaders = emptyList()
             )
         )
         local.checkTransport(InetAddress.getByName("192.168.1.1"))
@@ -789,7 +791,11 @@ class McpClientTest {
         }
         assertEquals(McpErrorCode.HttpsRequired, domainError.code)
         val literalError = assertThrows(McpException::class.java) {
-            McpEndpoint.binding(url = "http://8.8.8.8/mcp", bearer = "", custom = "")
+            McpEndpoint.binding(
+                url = "http://8.8.8.8/mcp",
+                bearer = "",
+                customHeaders = emptyList()
+            )
         }
         assertEquals(McpErrorCode.HttpsRequired, literalError.code)
 
@@ -994,7 +1000,7 @@ class McpClientTest {
             val binding = McpEndpoint.binding(
                 url = "http://127.0.0.1:${server.address.port}/sse",
                 bearer = "",
-                custom = "",
+                customHeaders = emptyList(),
                 transport = McpTransportType.LegacySse,
             )
             val client = McpClient(McpEndpoint.decode(binding))
@@ -1086,7 +1092,7 @@ class McpClientTest {
                 McpEndpoint.binding(
                     url = "http://127.0.0.1:${server.address.port}$query",
                     bearer = "",
-                    custom = ""
+                    customHeaders = emptyList()
                 )
             val client = McpClient(McpEndpoint.decode(binding))
             try {

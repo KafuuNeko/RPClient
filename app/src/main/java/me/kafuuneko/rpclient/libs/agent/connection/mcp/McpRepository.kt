@@ -39,14 +39,6 @@ import me.kafuuneko.rpclient.libs.room.entity.McpConnection
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.utils.jsonObject
 
-/** 兼容旧调用方的连接列表快照模型。 */
-data class McpListing(
-    val connection: McpConnection,
-    val version: String?,
-    val tools: List<String>,
-    val skipped: Int,
-)
-
 /** 详情展示工具条目及其对应的契约指纹（不兼容工具无指纹）。 */
 private data class CompiledToolItem(
     val item: McpToolCatalogItem,
@@ -316,70 +308,11 @@ class McpRepository(
         }
     }
 
-    /**
-     * 兼容集成测试读取已发布目录索引。
-     *
-     * @return 已保存的服务器与本机目录快照。
-     */
-    suspend fun listings(): List<McpListing> = withContext(Dispatchers.IO) {
-        mMutex.withLock {
-            mDao.all().map { row ->
-                val catalog = cached(row)
-                McpListing(
-                    connection = row,
-                    version = catalog?.version,
-                    tools = catalog?.contracts.orEmpty().map { it.name },
-                    skipped = catalog?.skipped ?: 0,
-                )
-            }
-        }
-    }
-
     /** 仅在本机解密读取连接绑定，备份恢复后缺失的绑定返回 null。 */
-    internal suspend fun binding(row: McpConnection): JsonObject? =
+    private suspend fun binding(row: McpConnection): JsonObject? =
         row.credentialRef
             ?.let { ref -> mCredentials.read(ref) }
             ?.let { raw -> runCatching { AgentJson.parse(raw).asJsonObject }.getOrNull() }
-
-    /** 兼容集成测试保存已构造绑定。 */
-    internal suspend fun save(existing: McpConnection?, name: String, binding: JsonObject) {
-        persistConnection(existing = existing, name = name.trim(), binding = binding)
-    }
-
-    /**
-     * 兼容集成测试按实体启停连接。
-     *
-     * @param row 目标服务器的持久化记录。
-     * @param enabled 操作后的启用状态。
-     */
-    suspend fun enable(row: McpConnection, enabled: Boolean) = withContext(Dispatchers.IO) {
-        mMutex.withLock {
-            require(mDao.find(row.id) == row) { "Stale MCP connection revision" }
-            updateEnabled(row, enabled)
-        }
-    }
-
-    /**
-     * 兼容集成测试按实体删除连接。
-     *
-     * @param row 目标服务器的持久化记录。
-     */
-    suspend fun delete(row: McpConnection) = withContext(Dispatchers.IO) {
-        mMutex.withLock {
-            require(mDao.find(row.id) == row) { "Stale MCP connection revision" }
-            mDao.delete(row.id)
-            revoke(row.id)
-            row.credentialRef?.let { removeFiles(it) }
-            mConfigurations.invalidate()
-        }
-    }
-
-    /**
-     * 兼容集成测试手动刷新目录。
-     *
-     * @param row 目标服务器的持久化记录。
-     */
-    suspend fun refresh(row: McpConnection) = load(row = row, force = true)
 
     /**
      * 仅针对当前策略已授权的 MCP 工具所属连接检查目录有效期。
@@ -934,9 +867,9 @@ class McpRepository(
         }.distinctBy { it.uri }
         val capsObj = raw.objectOrNull("capabilities")
         val capabilities = McpCapabilities(
-            tools = capsObj?.booleanOrNull("tools") ?: contracts.isNotEmpty(),
-            prompts = capsObj?.booleanOrNull("prompts") ?: prompts.isNotEmpty(),
-            resources = capsObj?.booleanOrNull("resources") ?: resources.isNotEmpty(),
+            tools = capsObj?.booleanOrNull("tools") == true,
+            prompts = capsObj?.booleanOrNull("prompts") == true,
+            resources = capsObj?.booleanOrNull("resources") == true,
             logging = capsObj?.booleanOrNull("logging") == true,
         )
         return CompiledCatalog(

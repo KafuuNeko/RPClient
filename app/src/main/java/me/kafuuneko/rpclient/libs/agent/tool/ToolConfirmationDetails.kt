@@ -25,10 +25,10 @@ data class MemoryPromotionDetails(
 /**
  * 用户确认载荷在 [ToolResult.AwaitingUser.details] 上的强类型编解码边界。
  * - 统一外部联网确认与记忆提升确认的字段契约，消除执行器、记忆服务与展示层之间的重复字符串硬编码。
- * - 保持既有检查点 JSON 字段不变，兼容升级前挂起的确认卡片。
+ * - 自定义确认仅展示结构化卡片尚未呈现的附加说明。
  */
 object ToolConfirmationDetailsCodec {
-    private val RESERVED_DETAIL_KEYS = setOf(
+    private val mReservedDetailKeys = setOf(
         "operation",
         "toolName",
         "destinationHost",
@@ -135,7 +135,7 @@ object ToolConfirmationDetailsCodec {
      */
     fun extraDetailsText(raw: JsonObject, excludeExcerpt: Boolean): String =
         raw.entrySet()
-            .filter { it.key !in RESERVED_DETAIL_KEYS && (!excludeExcerpt || it.key != "excerpt") }
+            .filter { it.key !in mReservedDetailKeys && (!excludeExcerpt || it.key != "excerpt") }
             .joinToString("\n") { entry ->
                 val value = entry.value
                 if (value.isJsonPrimitive) value.asString else value.toString()

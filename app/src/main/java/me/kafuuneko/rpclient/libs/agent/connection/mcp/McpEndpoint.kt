@@ -6,7 +6,6 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import java.net.InetAddress
 import me.kafuuneko.rpclient.libs.agent.connection.ToolNetworkPolicy
-import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.utils.jsonObject
 import okhttp3.Headers
 import okhttp3.HttpUrl
@@ -37,7 +36,7 @@ internal class McpEndpoint(
             url.query?.let(::add)
             url.queryParameterNames.forEach { name ->
                 // 目录筛选词本来就会出现在工具名中。完整地址和查询串仍按原规则处理。
-                if (name.lowercase() in CATALOG_FILTERS) return@forEach
+                if (name.lowercase() in mCatalogFilters) return@forEach
                 url.queryParameterValues(name)
                     .filterNotNull()
                     .filter { it.length >= MIN_QUERY_SECRET_LENGTH }
@@ -140,14 +139,14 @@ internal class McpEndpoint(
 
     companion object {
         private const val REDACTED_MARKER = "[redacted]"
-        private val CATALOG_FILTERS = setOf("tools", "toolsets", "features")
+        private val mCatalogFilters = setOf("tools", "toolsets", "features")
         private const val MIN_QUERY_SECRET_LENGTH = 3
         private const val MIN_HEADER_SECRET_LENGTH = 8
         private const val MAX_CUSTOM_HEADERS_BYTES = 4096
         private const val MAX_BINDING_BYTES = 8192
-        private val HEADER_TOKEN_REGEX = Regex("[!#$%&'*+.^_`|~A-Za-z0-9-]+")
-        private val IPV4_LITERAL_REGEX = Regex("[0-9.]+")
-        private val RESERVED_HEADERS = setOf(
+        private val mHeaderTokenRegex = Regex("[!#$%&'*+.^_`|~A-Za-z0-9-]+")
+        private val mIpv4LiteralRegex = Regex("[0-9.]+")
+        private val mReservedHeaders = setOf(
             "host",
             "accept",
             "content-type",
@@ -163,7 +162,7 @@ internal class McpEndpoint(
             "last-event-id",
             "origin",
         )
-        private val SENSITIVE_HEADER_KEYWORDS = listOf(
+        private val mSensitiveHeaderKeywords = listOf(
             "auth",
             "token",
             "key",
@@ -216,43 +215,6 @@ internal class McpEndpoint(
             ).also(::decode)
         }
 
-        /**
-         * 兼容 JSON 文本自定义头的绑定构造入口，用于测试与历史调用方。
-         *
-         * @param url 完整 MCP 服务地址。
-         * @param bearer 可选 Bearer API 密钥。
-         * @param custom JSON 对象格式的自定义请求头文本，允许为空。
-         * @param transport 传输方式。
-         * @return 已通过校验的绑定 JSON 对象。
-         */
-        fun binding(
-            url: String,
-            bearer: String,
-            custom: String,
-            transport: McpTransportType = McpTransportType.StreamableHttp,
-        ): JsonObject {
-            // 先约束旧输入的 JSON 类型，再交给结构化入口执行统一校验。
-            val headers = if (custom.isBlank()) {
-                JsonObject()
-            } else {
-                val parsed = runCatching {
-                    AgentJson.parse(raw = custom, maxBytes = MAX_CUSTOM_HEADERS_BYTES)
-                }.getOrElse { error ->
-                    throw McpException(code = McpErrorCode.InvalidHeaders, cause = error)
-                }
-                if (!parsed.isJsonObject) {
-                    throw McpException(McpErrorCode.InvalidHeaders)
-                }
-                parsed.asJsonObject
-            }
-            return jsonObject(
-                "url" to url.trim(),
-                "bearer" to bearer.trim(),
-                "headers" to headers,
-                "transport" to transport.persistedValue,
-            ).also(::decode)
-        }
-
         /** 合并查询凭据前与最终绑定共用地址约束，拒绝片段及内嵌认证。 */
         private fun parseUrl(rawUrl: String): HttpUrl {
             val url = runCatching { ToolNetworkPolicy.url(rawUrl) }
@@ -298,8 +260,8 @@ internal class McpEndpoint(
             customHeaders.entrySet().forEach { (name, value) ->
                 val normalized = name.lowercase()
                 val validValue = value.isJsonPrimitive && value.asJsonPrimitive.isString
-                val validName = name.matches(HEADER_TOKEN_REGEX) &&
-                    normalized !in RESERVED_HEADERS &&
+                val validName = name.matches(mHeaderTokenRegex) &&
+                    normalized !in mReservedHeaders &&
                     !normalized.startsWith("mcp-") &&
                     !normalized.startsWith("proxy-") &&
                     seenHeaderNames.add(normalized)
@@ -335,11 +297,11 @@ internal class McpEndpoint(
                 (address.address.size == 16 && (address.address[0].toInt() and 0xfe) == 0xfc)
 
         private fun isIpLiteral(host: String): Boolean =
-            ':' in host || host.matches(IPV4_LITERAL_REGEX)
+            ':' in host || host.matches(mIpv4LiteralRegex)
 
         private fun isSensitiveHeaderName(name: String): Boolean {
             val lower = name.lowercase()
-            return SENSITIVE_HEADER_KEYWORDS.any { keyword -> keyword in lower }
+            return mSensitiveHeaderKeywords.any { keyword -> keyword in lower }
         }
 
         private fun hasControlChars(value: String): Boolean =

@@ -59,7 +59,7 @@ internal class WebPageReader private constructor(
             arguments: JsonObject,
             allowPrivateNetworkAccess: Boolean = false
         ): WebPageReader {
-            // 历史模板及允许额外属性的契约也不能把非字符串隐式转换为读取参数。
+            // 用户自定义契约允许额外属性时，仍需校验读取参数的实际类型。
             fun JsonElement.isText() = isJsonPrimitive && asJsonPrimitive.isString
             fun JsonElement.isNonBlankText() = isText() && asString.isNotBlank()
 
