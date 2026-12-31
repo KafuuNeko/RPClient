@@ -53,8 +53,8 @@ class AgentTaskCardTest {
                     "run",
                     "Which road?",
                     emptyList(),
-                    false,
-                    "",
+                    kind = AgentQuestionKind.Input,
+                    details = "",
                     invocationId = "call"
                 )
             )
@@ -144,8 +144,8 @@ class AgentTaskCardTest {
                 "run",
                 "",
                 emptyList(),
-                true,
-                "Promote a verified preference to character memory.",
+                kind = AgentQuestionKind.LocalWriteConfirmation,
+                details = "Promote a verified preference to character memory.",
                 invocationId = "call",
             )
         )
@@ -183,7 +183,6 @@ class AgentTaskCardTest {
                 invocationId = "call",
                 question = "",
                 options = emptyList(),
-                confirmation = true,
                 details = "issue_tracker -> api.fixture.example",
                 kind = AgentQuestionKind.ExternalWriteConfirmation,
                 toolName = "issue_tracker",

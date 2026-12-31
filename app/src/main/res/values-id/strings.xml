@@ -1601,7 +1601,6 @@ Gagal: %2$d</string>
 
     <string name="prompt_character_memory_context">Konteks ingatan karakter</string>
     <string name="prompt_character_memory_item">Format satu ingatan</string>
-    <string name="prompt_memory_extract">Panduan ekstraksi ingatan</string>
     <string name="prompt_memory_slot_missing">Pertahankan %1$s dalam templat ingatan yang tidak kosong.</string>
     <string name="prompt_template_import">Impor prasetel</string>
     <string name="prompt_template_export">Ekspor prasetel</string>

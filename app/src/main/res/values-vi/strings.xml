@@ -1601,7 +1601,6 @@ Thất bại: %2$d</string>
 
     <string name="prompt_character_memory_context">Khối tham chiếu ký ức nhân vật</string>
     <string name="prompt_character_memory_item">Định dạng từng ký ức</string>
-    <string name="prompt_memory_extract">Hướng dẫn trích xuất ký ức</string>
     <string name="prompt_memory_slot_missing">Mẫu ký ức không trống phải giữ %1$s.</string>
     <string name="prompt_template_import">Nhập mẫu thiết lập</string>
     <string name="prompt_template_export">Xuất mẫu thiết lập</string>

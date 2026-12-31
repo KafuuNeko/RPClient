@@ -36,18 +36,18 @@ internal object BackupDatabaseCodec {
                 "ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name", emptyArray()
         ).use { cursor ->
             while (cursor.moveToNext()) {
+                val type = cursor.getString(0)
                 val name = cursor.getString(1)
                 val tableName = cursor.getString(2)
                 if (name != "android_metadata" && tableName != "android_metadata" &&
-                    !name.startsWith("search_chunks_fts_") && !isMaintenanceTrigger(
-                        cursor.getString(
-                            0
-                        ), name
+                    !name.startsWith("search_chunks_fts_") && !isSearchMaintenanceTrigger(
+                        type,
+                        name
                     )
                 ) {
                     objects.put(
                         JSONObject()
-                            .put("type", cursor.getString(0))
+                            .put("type", type)
                             .put("name", name)
                             .put("table", tableName)
                             .put("sql", cursor.getString(3))
@@ -58,7 +58,7 @@ internal object BackupDatabaseCodec {
         return JSONObject().put("userVersion", db.version).put("objects", objects)
     }
 
-    /** 列出需要保存业务数据行的表，搜索词条、来源、开关与进度均由本地重新生成。 */
+    /** 列出需要保存业务数据行的表，排除设备本地状态。 */
     fun tableNames(db: SupportSQLiteDatabase): List<String> {
         val result = mutableListOf<String>()
         db.query(
@@ -69,7 +69,7 @@ internal object BackupDatabaseCodec {
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val name = cursor.getString(0)
-                // 搜索状态与正文可以分离恢复，归档只保存原始业务数据。
+                // 表结构仍需完整保留，检查点和缓存的内容只属于当前设备。
                 if (!isLocalOnlyDataTable(name)) {
                     result += name
                 }
@@ -79,9 +79,9 @@ internal object BackupDatabaseCodec {
     }
 
     /**
-     * 判断可从原文重建的搜索表，旧归档的同名数据也必须忽略。
+     * 导出与恢复共用本机数据边界，避免将运行检查点和派生数据带到其他设备。
      * @param table 归档或 SQLite 提供的表名。
-     * @return 是否属于派生搜索数据、进度或 FTS 存储。
+     * @return 是否属于搜索索引、图片说明缓存或智能体运行检查点。
      */
     fun isLocalOnlyDataTable(table: String): Boolean = table in setOf(
         "search_sources",
@@ -92,10 +92,9 @@ internal object BackupDatabaseCodec {
         "agent_run_checkpoints"
     ) || table.startsWith("search_chunks_fts_")
 
-    /** 运行期维护入口由搜索模块安装，恢复完成前不能继承归档中的启用状态。 */
-    private fun isMaintenanceTrigger(type: String, name: String): Boolean =
-        type == "trigger" && (name.startsWith("search_source_") || name.startsWith("search_meta_") ||
-            name.startsWith("agent_") || name.startsWith("memory_"))
+    /** 搜索维护触发器由运行时按需安装，Room 的全文索引同步触发器仍随结构恢复。 */
+    private fun isSearchMaintenanceTrigger(type: String, name: String): Boolean =
+        type == "trigger" && (name.startsWith("search_source_") || name.startsWith("search_meta_"))
 
     /**
      * 按可选条件读取原始行，保留整数、浮点数、空值和 BLOB 类型。
@@ -351,7 +350,7 @@ internal object BackupDatabaseCodec {
                     item.optString("name") != "room_master_table" &&
                     item.optString("table") != "android_metadata" &&
                     item.optString("table") != "room_master_table" &&
-                    !isMaintenanceTrigger(item.optString("type"), item.optString("name"))
+                    !isSearchMaintenanceTrigger(item.optString("type"), item.optString("name"))
                 ) {
                     db.execSQL(item.getString("sql"))
                 }

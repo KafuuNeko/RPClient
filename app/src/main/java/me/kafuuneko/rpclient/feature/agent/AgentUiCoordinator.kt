@@ -51,8 +51,8 @@ class AgentUiCoordinator(
     private val mScenes: SceneStateRepository,
     private val mProgress: AgentProgressStore,
     private val mApplication: AgentApplicationScope,
-    private val mMcp: McpRepository? = null,
-    private val mToolConfigurations: ToolConfigRepository? = null,
+    private val mMcp: McpRepository,
+    private val mToolConfigurations: ToolConfigRepository,
     catalog: ToolCatalog = BuiltinToolRegistrations.catalog,
     private val mPresenter: AgentTaskPresenter = AgentTaskPresenter(mRuns, mProgress, catalog),
 ) {
@@ -176,14 +176,14 @@ class AgentUiCoordinator(
     /** 有任务卡时才读取工具配置并组装显示名称。 */
     private suspend fun toolDisplayNames(): Map<String, String> {
         // 读取内置覆写显示名与已配置 HTTP 工具名，用于任务卡。
-        val overrideDisplayNames = mToolConfigurations?.overrides().orEmpty().mapNotNull { entry ->
+        val overrideDisplayNames = mToolConfigurations.overrides().mapNotNull { entry ->
             val label = runCatching {
                 BuiltinToolOverrideCodec.decode(entry.configJson).displayName
             }.getOrNull()?.takeIf(String::isNotBlank)
             label?.let { entry.toolId to it }
         }.toMap()
-        val configuredTools = mToolConfigurations?.tools().orEmpty()
-        val remote = mMcp?.tools(includeDisabled = true).orEmpty()
+        val configuredTools = mToolConfigurations.tools()
+        val remote = mMcp.tools(includeDisabled = true)
             .associate { it.definition.toolId to (it.row.name + " · " + it.contract.name) }
         return remote + overrideDisplayNames + configuredTools.associate { tool ->
             "http.${tool.id}" to tool.name
@@ -286,7 +286,7 @@ class AgentUiCoordinator(
             if (state.tasks.none { it.id == action.runId && it.canDismiss }) {
                 state
             } else {
-                // 持久化删除未绑定正文的失败或取消记录，并保留本次内存关闭标记以兼容同步观察断言。
+                // 数据库变更尚未传到界面时，用关闭标记阻止旧任务卡再次显示。
                 mRuns.dismissOrphanRuns(conversation)
                 val dismissed = state.copy(
                     dismissedRunIds = state.dismissedRunIds + action.runId,

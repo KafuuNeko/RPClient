@@ -136,7 +136,6 @@ class AgentTaskPresenter(
             invocationId = invocationId,
             question = result.question,
             options = result.options,
-            confirmation = kind != AgentQuestionKind.Input,
             promotion = promotion,
             details = details,
             kind = kind,

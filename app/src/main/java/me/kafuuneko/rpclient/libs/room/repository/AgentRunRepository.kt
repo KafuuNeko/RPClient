@@ -51,7 +51,7 @@ data class AgentPolicyListing(
     val id: Long,
     val name: String,
     val active: Boolean,
-    val policy: AgentPolicy = AgentPolicy(id = id, name = name),
+    val policy: AgentPolicy,
 )
 
 /**
@@ -1160,7 +1160,7 @@ class AgentRunRepository(
             mDao.conversationState(token.conversation.key) ?: throw AgentAuthorizationException()
         if (!settings.enabled || verifyHistory && fingerprint(token.conversation) != token.historyFingerprint ||
             state.executionEpoch != token.executionEpoch || run.activeConversationKey != token.conversation.key || run.state.isTerminal ||
-            run.state == AgentRunState.Cancelling || run.historyFingerprint != token.historyFingerprint ||
+            run.historyFingerprint != token.historyFingerprint ||
             run.executionEpoch != token.executionEpoch
         ) throw AgentAuthorizationException()
         if (run.state == AgentRunState.WaitingForUser && (run.expiresAt == null || run.expiresAt <= System.currentTimeMillis())) throw AgentAuthorizationException()

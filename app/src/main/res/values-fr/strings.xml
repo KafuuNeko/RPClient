@@ -1612,7 +1612,6 @@
 
     <string name="prompt_character_memory_context">Contexte des souvenirs du personnage</string>
     <string name="prompt_character_memory_item">Format d’un souvenir</string>
-    <string name="prompt_memory_extract">Consignes d’extraction des souvenirs</string>
     <string name="prompt_memory_slot_missing">Un modèle de souvenirs non vide doit contenir %1$s.</string>
     <string name="prompt_template_import">Importer un préréglage</string>
     <string name="prompt_template_export">Exporter un préréglage</string>

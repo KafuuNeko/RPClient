@@ -1612,7 +1612,6 @@
 
     <string name="prompt_character_memory_context">Character memory context</string>
     <string name="prompt_character_memory_item">Memory item format</string>
-    <string name="prompt_memory_extract">Memory extraction guidance</string>
     <string name="prompt_memory_slot_missing">Keep %1$s in a non-empty memory template.</string>
     <string name="prompt_template_import">Import preset</string>
     <string name="prompt_template_export">Export preset</string>

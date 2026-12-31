@@ -1594,7 +1594,6 @@
 
     <string name="prompt_character_memory_context">캐릭터 기억 참조 블록</string>
     <string name="prompt_character_memory_item">개별 기억 형식</string>
-    <string name="prompt_memory_extract">기억 추출 지침</string>
     <string name="prompt_memory_slot_missing">비어 있지 않은 기억 템플릿에는 %1$s가 필요합니다.</string>
     <string name="prompt_template_import">프리셋 가져오기</string>
     <string name="prompt_template_export">프리셋 내보내기</string>

@@ -224,14 +224,6 @@ private val DEFAULT_CHARACTER_MEMORY_ITEM = """
   <memory>{{fact}}</memory>
 """.trimLineBreaks()
 
-private val DEFAULT_MEMORY_EXTRACT = """
-Identify durable facts, events, preferences, promises, relationships and clues supported by the supplied sources.
-Preserve who knows each fact and which conversation and user persona it belongs to.
-Distinguish confirmed events from plans, guesses and character background. Do not invent evidence.
-Compare existing memories, report contradictions, and retain independent supporting sources.
-Do not promote conversation events or relationship progress to cross-conversation memory.
-""".trimLineBreaks()
-
 /**
  * 可由用户覆盖的 Prompt 模板类型。
  *
@@ -306,7 +298,6 @@ enum class PromptType(val key: String, val defaultValue: String) {
         key = "character_memory_item",
         defaultValue = DEFAULT_CHARACTER_MEMORY_ITEM
     ),
-    MemoryExtract(key = "memory_extract", defaultValue = DEFAULT_MEMORY_EXTRACT),
     AgentInstruction(
         key = "agent_instruction", defaultValue = """
         Act as {{char}} in the conversation with {{user}}. Use tools only when they help ground this reply.

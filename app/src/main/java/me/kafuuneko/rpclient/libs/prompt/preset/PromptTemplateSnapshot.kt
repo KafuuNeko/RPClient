@@ -20,8 +20,7 @@ data class PromptTemplateSnapshot(
     override val postHistoryInstructions: String get() = values.getValue(PromptType.PostHistory)
     val summarizePrompt: String get() = values.getValue(PromptType.Summarize)
     internal val rawSummaryImagePrompt: String
-        get() = values[PromptType.RawSummaryImagePrompt]
-            ?: PromptType.RawSummaryImagePrompt.defaultValue
+        get() = values.getValue(PromptType.RawSummaryImagePrompt)
     override val summaryInjectionTemplate: String get() = values.getValue(PromptType.SummaryInjection)
     override val impersonationPrompt: String get() = values.getValue(PromptType.Impersonation)
     override val userWritingPrompt: String get() = values.getValue(PromptType.UserWriting)
@@ -42,20 +41,17 @@ data class PromptTemplateSnapshot(
     override val newGroupChatPrompt: String get() = values.getValue(PromptType.NewGroupChat)
     val groupSummarizePrompt: String get() = values.getValue(PromptType.GroupSummarize)
     val agentInstruction: String
-        get() = values[PromptType.AgentInstruction] ?: PromptType.AgentInstruction.defaultValue
+        get() = values.getValue(PromptType.AgentInstruction)
     val agentGroupInstruction: String
-        get() = values[PromptType.AgentGroupInstruction]
-            ?: PromptType.AgentGroupInstruction.defaultValue
+        get() = values.getValue(PromptType.AgentGroupInstruction)
     val agentToolGuidance: String
-        get() = values[PromptType.AgentToolGuidance] ?: PromptType.AgentToolGuidance.defaultValue
+        get() = values.getValue(PromptType.AgentToolGuidance)
     val agentFinalize: String
-        get() = values[PromptType.AgentFinalize] ?: PromptType.AgentFinalize.defaultValue
+        get() = values.getValue(PromptType.AgentFinalize)
     val agentToolErrorGuidance: String
-        get() = values[PromptType.AgentToolErrorGuidance]
-            ?: PromptType.AgentToolErrorGuidance.defaultValue
+        get() = values.getValue(PromptType.AgentToolErrorGuidance)
     val agentCompactionGuidance: String
-        get() = values[PromptType.AgentCompactionGuidance]
-            ?: PromptType.AgentCompactionGuidance.defaultValue
+        get() = values.getValue(PromptType.AgentCompactionGuidance)
     val storyMainPrompt: String get() = values.getValue(PromptType.StoryMain)
     val storyMemoryTemplate: String get() = values.getValue(PromptType.StoryMemory)
     val storySummaryTemplate: String get() = values.getValue(PromptType.StorySummary)

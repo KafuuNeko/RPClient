@@ -1605,7 +1605,6 @@
 
     <string name="prompt_character_memory_context">Erinnerungskontext der Figur</string>
     <string name="prompt_character_memory_item">Format eines Erinnerungseintrags</string>
-    <string name="prompt_memory_extract">Anleitung zur Erinnerungsextraktion</string>
     <string name="prompt_memory_slot_missing">Eine nicht leere Erinnerungsvorlage muss %1$s enthalten.</string>
     <string name="prompt_template_import">Vorlage importieren</string>
     <string name="prompt_template_export">Vorlage exportieren</string>

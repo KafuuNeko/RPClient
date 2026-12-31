@@ -628,14 +628,22 @@ private fun ServerCapabilitiesCard(
     summary: McpServerSummary,
     capabilities: McpCapabilities,
 ) {
-    // 这里只展示握手声明的能力，具体可用项以各分区的目录为准。
+    // 服务端可以返回未声明的工具。连接状态由上方摘要展示，空目录不重复推断连接状态。
+    val showTools = capabilities.tools || summary.compatibleToolCount > 0
+    val showPrompts = capabilities.prompts || summary.promptCount > 0
+    val showResources = capabilities.resources || summary.resourceCount > 0
+    if (!showTools && !showPrompts && !showResources && !capabilities.logging &&
+        summary.incompatibleToolCount == 0 && !summary.hasPendingReview
+    ) return
+
+    // 各分区使用实际目录计数，保留不兼容项和待审批项的提示。
     RpPanel {
         RpSectionHeader(title = stringResource(R.string.mcp_capabilities))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (capabilities.tools || summary.compatibleToolCount > 0) {
+            if (showTools) {
                 McpStatusPill(
                     text = stringResource(
                         id = R.string.mcp_tab_tools_count,
@@ -662,13 +670,13 @@ private fun ServerCapabilitiesCard(
                     color = AccentAmberColor,
                 )
             }
-            if (capabilities.prompts || summary.promptCount > 0) {
+            if (showPrompts) {
                 McpStatusPill(
                     text = stringResource(R.string.mcp_tab_prompts_count, summary.promptCount),
                     color = AccentIndigoColor,
                 )
             }
-            if (capabilities.resources || summary.resourceCount > 0) {
+            if (showResources) {
                 McpStatusPill(
                     text = stringResource(R.string.mcp_tab_resources_count, summary.resourceCount),
                     color = AccentVioletColor,
@@ -676,9 +684,6 @@ private fun ServerCapabilitiesCard(
             }
             if (capabilities.logging) {
                 RpMetaPill(text = stringResource(R.string.mcp_capability_logging))
-            }
-            if (!capabilities.tools && !capabilities.prompts && !capabilities.resources && !capabilities.logging) {
-                RpMetaPill(text = stringResource(R.string.mcp_status_not_connected))
             }
         }
     }

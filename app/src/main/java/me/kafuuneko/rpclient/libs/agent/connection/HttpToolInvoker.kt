@@ -46,7 +46,7 @@ class HttpToolInvoker(
                     ?: throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
             } else config?.url.orEmpty()
         if (url.isBlank()) throw ToolPreparationException(ToolErrorCode.HTTP_NEEDS_CONFIGURATION)
-        // 拦截旧参数或手工测试传入的页偏移，派发前失败不会产生结果未知的写入。
+        // 写入请求不能通过分页重复派发，手工测试也要在发出请求前拒绝页偏移。
         if (config != null && config.method !in ToolHttpMethod.reads && arguments.has("page_offset")) {
             throw ToolPreparationException(ToolErrorCode.HTTP_INVALID_CURSOR)
         }

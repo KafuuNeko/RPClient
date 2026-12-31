@@ -1624,7 +1624,6 @@
 
     <string name="prompt_character_memory_context">Контекст памяти персонажа</string>
     <string name="prompt_character_memory_item">Формат записи памяти</string>
-    <string name="prompt_memory_extract">Инструкция по извлечению памяти</string>
     <string name="prompt_memory_slot_missing">Непустой шаблон памяти должен содержать %1$s.</string>
     <string name="prompt_template_import">Импорт шаблона</string>
     <string name="prompt_template_export">Экспорт шаблона</string>

@@ -34,7 +34,7 @@ data class AgentRetryPoint(
 
 /** 持久化运行状态；等待用户属于可恢复挂起，不能当作完成释放运行归属。 */
 enum class AgentRunState {
-    Preparing, RequestingModel, ExecutingTools, WaitingForUser, Committing, Cancelling,
+    Preparing, RequestingModel, ExecutingTools, WaitingForUser, Committing,
     Completed, Failed, Cancelled, Interrupted, Expired;
 
     val isTerminal: Boolean

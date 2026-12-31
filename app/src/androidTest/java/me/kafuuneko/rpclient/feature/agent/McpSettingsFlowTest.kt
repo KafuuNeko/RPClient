@@ -1,6 +1,8 @@
 package me.kafuuneko.rpclient.feature.agent
 
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -9,6 +11,8 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
@@ -92,7 +96,7 @@ class McpSettingsFlowTest {
             val result = when (msg["method"].asString) {
                 "server/discover" -> jsonObject(
                     "supportedVersions" to JsonArray().apply { add("2026-07-28") },
-                    "capabilities" to jsonObject("tools" to JsonObject()),
+                    "capabilities" to JsonObject(),
                     "instructions" to "Fixture server ready",
                 )
 
@@ -148,6 +152,12 @@ class McpSettingsFlowTest {
             waitFor(context.getString(R.string.mcp_pending_review_count, 1))
             rule.onNodeWithText(name).performClick()
             waitFor(context.getString(R.string.mcp_approve_current_definitions))
+            // 握手未声明工具能力时仍可获取目录，概览不能同时把已连接的服务标成未连接。
+            val detailList = rule.onNode(hasScrollToIndexAction())
+            detailList.performScrollToNode(hasText(context.getString(R.string.mcp_capabilities)))
+            rule.onNodeWithText(context.getString(R.string.mcp_status_not_connected))
+                .assertDoesNotExist()
+            detailList.performScrollToIndex(0)
             rule.onNodeWithText(context.getString(R.string.mcp_view_tools)).performClick()
             waitFor(context.getString(R.string.mcp_tool_pending_review))
             rule.onNodeWithText(context.getString(R.string.mcp_approve_current_definitions))

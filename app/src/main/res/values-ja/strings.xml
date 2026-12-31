@@ -1595,7 +1595,6 @@
 
     <string name="prompt_character_memory_context">キャラクターの記憶参照ブロック</string>
     <string name="prompt_character_memory_item">記憶項目の書式</string>
-    <string name="prompt_memory_extract">記憶抽出の指針</string>
     <string name="prompt_memory_slot_missing">空でない記憶テンプレートには %1$s が必要です。</string>
     <string name="prompt_template_import">プリセットをインポート</string>
     <string name="prompt_template_export">プリセットをエクスポート</string>

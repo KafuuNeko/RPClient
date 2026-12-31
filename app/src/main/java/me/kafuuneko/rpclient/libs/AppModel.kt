@@ -114,9 +114,10 @@ object AppModel : KotprefModel() {
     // 全部图片发送参数以一个值保存，避免并发请求读到混合配置。
     var imageSendSettings by stringPref(default = "auto:2048:1536:1536")
 
-    // 是否启用流式响应。
+    // 流式展示阶段是否应用正则脚本。
     var streamRegexEnabled by booleanPref(default = true)
 
+    // 是否启用流式响应。
     var streamEnabled by booleanPref(default = true)
 
     // 摘要目标字数限制，对应摘要提示词中的 {{words}}。

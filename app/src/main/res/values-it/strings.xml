@@ -1591,7 +1591,6 @@ Non riusciti: %2$d</string>
 
     <string name="prompt_character_memory_context">Contesto dei ricordi del personaggio</string>
     <string name="prompt_character_memory_item">Formato di un ricordo</string>
-    <string name="prompt_memory_extract">Guida all’estrazione dei ricordi</string>
     <string name="prompt_memory_slot_missing">Mantieni %1$s in un modello di ricordi non vuoto.</string>
     <string name="prompt_template_import">Importa preimpostazione</string>
     <string name="prompt_template_export">Esporta preimpostazione</string>

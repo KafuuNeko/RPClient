@@ -19,7 +19,7 @@ class MemoryMigrationTest {
     val helper =
         MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
 
-    /** 迁移创建空记忆仓库并关闭普通召回，不迁走或改写旧摘要。 */
+    /** 迁移创建空记忆仓库并默认开启普通召回，不迁走或改写旧摘要。 */
     @Test
     fun sixToSevenPreservesSummariesAndUsesSafeConversationDefaults() {
         val name = "memory-six-to-seven"

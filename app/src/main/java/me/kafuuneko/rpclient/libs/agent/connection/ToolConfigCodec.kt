@@ -381,7 +381,7 @@ object ToolConfigCodec {
         effect: ToolEffect,
         digest: String
     ): AgentToolDefinition {
-        // 读取行为由客户端决定，既有模板也要获得参数约束，保留用户填写的说明。
+        // 默认模板和自定义读取工具共用图片参数规则，优先保留用户填写的说明。
         val properties = schema.properties.toMutableMap()
         if (tool.kind == HttpToolKind.ReadUrl) {
             val fields = properties["fields"]

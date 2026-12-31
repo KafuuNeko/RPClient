@@ -21,7 +21,7 @@ object RegexGroupMigration : Migration(6, 7) {
         check(db.count("SELECT characterId FROM regex_character_authorizations") == grants)
         addBusinessColumns(db)
         createToolsAndMemory(db)
-        WorldBookVectorMigration().onPostMigrate(db)
+        WorldBookVectorMigration.backfill(db)
         check(db.count("PRAGMA foreign_key_check") == 0)
     }
 

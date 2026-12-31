@@ -319,7 +319,7 @@ private fun McpServerCard(
                 )
             }
 
-            // 次行以胶囊标签汇总传输方式、协议版本、工具状态与局域网权限。
+            // 次行以胶囊标签汇总传输方式、协议版本与工具状态。
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),

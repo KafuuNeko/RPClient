@@ -665,8 +665,9 @@ class PortableBackupRepositoryTest {
             val backup = koin.get<PortableBackupRepository>()
             backup.exportArchive(Uri.fromFile(archive))
             ZipFile(archive).use { zip ->
+                // 检查点数据经过加密，直接检查归档路径才能发现误导出的密文行。
+                assertNull(zip.getEntry("tables/agent_run_checkpoints.jsonl"))
                 zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
-                    assertFalse(entry.name.contains("agent_checkpoints"))
                     val text = zip.getInputStream(entry).bufferedReader().use { it.readText() }
                     assertFalse(text.contains("private-checkpoint-fixture"))
                 }

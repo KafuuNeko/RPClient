@@ -1613,7 +1613,6 @@
 
     <string name="prompt_character_memory_context">Contexto de recuerdos del personaje</string>
     <string name="prompt_character_memory_item">Formato de un recuerdo</string>
-    <string name="prompt_memory_extract">Guía de extracción de recuerdos</string>
     <string name="prompt_memory_slot_missing">Conserva %1$s en una plantilla de recuerdos que no esté vacía.</string>
     <string name="prompt_template_import">Importar preajuste</string>
     <string name="prompt_template_export">Exportar preajuste</string>

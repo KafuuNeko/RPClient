@@ -137,12 +137,6 @@ val promptPresetFields = listOf(
         scopes = chatScopes,
     ),
     PromptPresetField(
-        type = PromptType.MemoryExtract,
-        titleRes = R.string.prompt_memory_extract,
-        section = PromptPresetSection.SummaryGeneration,
-        scopes = chatScopes,
-    ),
-    PromptPresetField(
         type = PromptType.Main,
         hintRes = R.string.prompt_hint_main,
         titleRes = R.string.prompt_main_title,
@@ -405,7 +399,6 @@ internal fun availableMacros(type: PromptType): List<String> {
         )
 
         PromptType.CharacterMemoryItem -> listOf("{{fact}}", "{{char}}", "{{user}}", "{{group}}")
-        PromptType.MemoryExtract -> listOf("{{char}}", "{{user}}", "{{group}}")
         PromptType.AgentInstruction,
         PromptType.AgentGroupInstruction,
         PromptType.AgentToolGuidance,

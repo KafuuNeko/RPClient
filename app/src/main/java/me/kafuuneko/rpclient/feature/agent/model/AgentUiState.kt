@@ -212,13 +212,8 @@ data class AgentQuestionItem(
     val runId: String,
     val question: String,
     val options: List<String>,
-    val confirmation: Boolean,
+    val kind: AgentQuestionKind,
     val details: String,
-    val kind: AgentQuestionKind = if (confirmation) {
-        AgentQuestionKind.LocalWriteConfirmation
-    } else {
-        AgentQuestionKind.Input
-    },
     val toolName: String? = null,
     val destinationHost: String? = null,
     val parameterLines: List<Pair<String, String>> = emptyList(),

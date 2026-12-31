@@ -18,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.feature.agent.model.AgentQuestionKind
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.chat.ChatViewModel
 import me.kafuuneko.rpclient.feature.chat.model.ChatGenerationState
@@ -2101,7 +2102,7 @@ class AgentConversationFlowTest {
                     mKoin.get<AppDatabase>().getGroupChatSummaryDao().getLatest(mGroup)
                 )
                 assertTrue(waiting.agentState.question!!.allowPublishToGroup)
-                assertFalse(waiting.agentState.question!!.confirmation)
+                assertEquals(AgentQuestionKind.Input, waiting.agentState.question!!.kind)
                 vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("PRIVATE_WAYPOINT")))
                 vm.emit(
                     GroupChatUiIntent.AgentAction(

@@ -1616,7 +1616,6 @@ Falhas: %2$d</string>
 
     <string name="prompt_character_memory_context">Contexto das memórias do personagem</string>
     <string name="prompt_character_memory_item">Formato de uma memória</string>
-    <string name="prompt_memory_extract">Orientação para extração de memórias</string>
     <string name="prompt_memory_slot_missing">Mantenha %1$s em um modelo de memória não vazio.</string>
     <string name="prompt_template_import">Importar predefinição</string>
     <string name="prompt_template_export">Exportar predefinição</string>

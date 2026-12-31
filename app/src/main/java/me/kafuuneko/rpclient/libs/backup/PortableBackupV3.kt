@@ -46,7 +46,7 @@ import java.io.StringWriter
 import java.io.Writer
 
 /**
- * 可移植归档 v3 的共用约定。
+ * 可移植归档 v3 和 v4 的共用约定。
  *
  * 设计原则：归档里每个可编辑文件只有一份事实来源。
  * - 角色、世界书、正则、故事、聊天文件使用各自菜单导入所用的格式（角色卡 V2、酒馆世界书、
@@ -134,7 +134,7 @@ internal fun JSONObject.textOrNull(name: String): String? =
     if (isNull(name)) null else optString(name)
 
 /**
- * 将数据库快照转换为 v3 功能文档。
+ * 将数据库快照转换为 v4 功能文档。
  * - 复用各功能编解码器，技术关联信息写入 sidecar。
  * - 由调用方持有同一读事务，文档写入器不负责提交或关闭数据库。
  */
@@ -796,7 +796,7 @@ internal class BackupV3Writer(
 }
 
 /**
- * 读取 v3 功能文档并生成恢复所需的数据库行。
+ * 读取 v3 或 v4 功能文档并生成恢复所需的数据库行。
  * - 没有 [BackupV3.SIDECAR] 的新增文档在全部读取完成后分配主键。
  * - 外键先记录对象关系，主键分配完成后统一回填。
  * - 缺少父记录的孤立行由调用方的数据库重建阶段检查。

@@ -1,7 +1,6 @@
 package me.kafuuneko.rpclient.libs.room.migration
 
 import android.database.Cursor
-import androidx.room.migration.AutoMigrationSpec
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
@@ -12,11 +11,11 @@ import me.kafuuneko.rpclient.libs.room.TEXT_CHUNK_BYTES
 import me.kafuuneko.rpclient.libs.room.chunkedTextReader
 
 /**
- * v6 → v7 在 Room 创建同版本的其他业务表和策略列后，显式回填导入标记。
+ * 手工迁移补齐策略列后，从发布版世界书归档回填向量触发标记。
  * - 按主键分批扫描，两列归档分别限制进入游标的字节数。
  * - 只信任 JSON 布尔值，常驻及无法解析的记录保持关闭。
  */
-class WorldBookVectorMigration : AutoMigrationSpec {
+internal object WorldBookVectorMigration {
     private val mJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
 
     /**
@@ -24,7 +23,7 @@ class WorldBookVectorMigration : AutoMigrationSpec {
      *
      * @param db 执行本次迁移的数据库连接。
      */
-    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+    fun backfill(db: SupportSQLiteDatabase) {
         var last = Long.MIN_VALUE
         while (true) {
             // LIMIT 只限制行数，单条归档也可能超出 Android 的 CursorWindow。

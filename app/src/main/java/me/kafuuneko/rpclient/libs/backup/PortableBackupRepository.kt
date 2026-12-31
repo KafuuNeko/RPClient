@@ -222,7 +222,7 @@ class PortableBackupRepository(
             }
         }
 
-    /** v3 恢复：文件内容是唯一事实来源，读取后重建数据库并移除缺少父记录的行。 */
+    /** 恢复 v3 和 v4 时以功能文档为准，读取后重建数据库并移除缺少父记录的行。 */
     private suspend fun restoreDocuments(
         stage: File,
         rollback: File,
