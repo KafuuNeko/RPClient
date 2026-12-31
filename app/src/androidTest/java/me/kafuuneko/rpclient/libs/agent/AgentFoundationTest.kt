@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
@@ -434,8 +435,7 @@ class AgentFoundationTest {
         enable(mGroup, "test")
         val first = groupMessage(1)
         val second = groupReply()
-        mScenes.applyAgentProposal(mGroup, 0, location("tower"), first)
-        mScenes.applyAgentProposal(mGroup, 1, location("harbor"), second)
+        seedGroupLocations(first, second)
         val branch = ConversationRef.Group(mGroups.createBranchSession(mGroup.id, first, "Branch"))
         assertTrue(requireNotNull(mGroups.getSessionById(branch.id)).agentEnabled)
         assertEquals("tower", sceneLocation(branch))
@@ -453,8 +453,7 @@ class AgentFoundationTest {
         enable(mGroup, "test")
         val first = groupMessage(1)
         val second = groupMessage(2)
-        mScenes.applyAgentProposal(mGroup, 0, location("tower"), first)
-        mScenes.applyAgentProposal(mGroup, 1, location("harbor"), second)
+        seedGroupLocations(first, second)
         mScenes.undo(mGroup, 2)
         assertEquals("tower", sceneLocation(mGroup))
         mScenes.undo(mGroup, 3)
@@ -470,9 +469,13 @@ class AgentFoundationTest {
         enable(mGroup, "test")
         val first = groupMessage(1)
         val second = groupMessage(2)
-        mScenes.applyAgentProposal(mGroup, 0, location("tower"), first)
-        mScenes.applyAgentProposal(mGroup, 1, location("harbor"), second)
-        mGroups.updateMessageContent(second, "Return to the tower.")
+        seedGroupLocations(first, second)
+        mGroups.editMessageWithImages(
+            mGroup.id,
+            second,
+            "Return to the tower.",
+            images = emptyList()
+        )
         assertEquals("tower", sceneLocation(mGroup))
         assertTrue(mScenes.revisions(mGroup).none { it.effectiveAfterMessageId == second })
     }
@@ -483,11 +486,10 @@ class AgentFoundationTest {
         enable(mGroup, "test")
         val first = groupMessage(1)
         val later = groupMessage(2)
-        mScenes.applyAgentProposal(mGroup, 0, location("tower"), first)
-        mScenes.applyAgentProposal(mGroup, 1, location("harbor"), later)
+        seedGroupLocations(first, later)
         val revisions = mScenes.revisions(mGroup)
         // 删除中间楼层只重定位该层剧情，后续快照仍受原消息边界约束。
-        mGroups.updateMessageContent(first, "Edited beginning.")
+        mGroups.editMessageWithImages(mGroup.id, first, "Edited beginning.", images = emptyList())
         mGroups.deleteMessage(first)
         assertEquals(revisions.map {
             if (it.effectiveAfterMessageId == first) it.copy(
@@ -503,7 +505,9 @@ class AgentFoundationTest {
     fun restoreRevokesRuntimeReferencesAndValidatesOwners(): Unit = runBlocking {
         // 恢复只保留权威配置和剧情，不保留旧执行资格。
         enable(mSingle, "test")
-        mScenes.applyAgentProposal(mSingle, 0, location("tower"), 0)
+        mDatabase.withTransaction {
+            mScenes.applyAgentProposal(mSingle, 0, location("tower"), 0)
+        }
         val token = mRuns.start(mSingle, mCharacterId, 1)
         val db = mDatabase.openHelper.writableDatabase
         enable(mGroup, "test")
@@ -729,6 +733,14 @@ class AgentFoundationTest {
         "{}",
         "same-remote-id"
     )
+
+    /** 在同一事务内建立两条消息对应的剧情修订，供历史编辑和回退用例核对边界。 */
+    private suspend fun seedGroupLocations(first: Long, second: Long) {
+        mDatabase.withTransaction {
+            mScenes.applyAgentProposal(mGroup, 0, location("tower"), first)
+            mScenes.applyAgentProposal(mGroup, 1, location("harbor"), second)
+        }
+    }
 
     private fun location(value: String) =
         listOf(SceneStateChange(listOf("location"), JsonPrimitive(value)))

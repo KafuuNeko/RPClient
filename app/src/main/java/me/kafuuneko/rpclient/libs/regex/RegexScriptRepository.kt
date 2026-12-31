@@ -36,7 +36,12 @@ class RegexScriptRepository(
     private suspend fun groupId(target: RegexScriptTarget): Long? =
         if (target.groupId == 0L) 0L else mRegexDao.group(target.groupId)?.id
 
-    /** 导出角色卡时只读取绑定组，不受运行时执行授权影响。 */
+    /**
+     * 导出角色卡时只读取绑定组，不受运行时执行授权影响。
+     *
+     * @param characterId 待导出的角色主键。
+     * @return 角色绑定组中的正则脚本，未绑定时返回空列表。
+     */
     internal suspend fun characterScripts(characterId: Long): List<RegexScript> =
         mRegexDao.getCharacterScripts(characterId).map { it.toDomain() }
 

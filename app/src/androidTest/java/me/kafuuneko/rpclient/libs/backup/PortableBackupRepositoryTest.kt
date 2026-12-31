@@ -102,63 +102,64 @@ import org.koin.dsl.module
 /** 使用隔离目录和真实 SQLite 验证备份与 Develop 搜索、背景资源的兼容性。 */
 @RunWith(AndroidJUnit4::class)
 class PortableBackupRepositoryTest {
-    private lateinit var root: File
-    private lateinit var context: Context
-    private lateinit var primary: AppDatabase
-    private lateinit var logs: RequestLogDatabase
-    private var previousPresetId = -1L
-    private var previousAgentPolicyId = AgentPolicy.BUILTIN_ID
+    private lateinit var mRoot: File
+    private lateinit var mContext: Context
+    private lateinit var mPrimary: AppDatabase
+    private lateinit var mLogs: RequestLogDatabase
+    private var mPreviousPresetId = -1L
+    private var mPreviousAgentPolicyId = AgentPolicy.BUILTIN_ID
 
     /** 所有数据库和文件均位于本项测试的临时目录。 */
     @Before
     fun setUp() {
-        previousPresetId = AppModel.activePromptPresetId
-        previousAgentPolicyId = AppModel.activeAgentPolicyId
+        mPreviousPresetId = AppModel.activePromptPresetId
+        mPreviousAgentPolicyId = AppModel.activeAgentPolicyId
         val base = InstrumentationRegistry.getInstrumentation().targetContext
-        root = File(base.cacheDir, "portable-test-${UUID.randomUUID()}").apply { mkdirs() }
-        context = object : ContextWrapper(base) {
-            override fun getDataDir(): File = root
-            override fun getFilesDir(): File = File(root, "files").apply { mkdirs() }
-            override fun getCacheDir(): File = File(root, "cache").apply { mkdirs() }
-            override fun getNoBackupFilesDir(): File = File(root, "no_backup").apply { mkdirs() }
+        mRoot = File(base.cacheDir, "portable-test-${UUID.randomUUID()}").apply { mkdirs() }
+        // 同时重定向偏好、文件和数据库路径，避免恢复演练覆盖宿主应用数据。
+        mContext = object : ContextWrapper(base) {
+            override fun getDataDir(): File = mRoot
+            override fun getFilesDir(): File = File(mRoot, "files").apply { mkdirs() }
+            override fun getCacheDir(): File = File(mRoot, "cache").apply { mkdirs() }
+            override fun getNoBackupFilesDir(): File = File(mRoot, "no_backup").apply { mkdirs() }
             override fun getDir(name: String, mode: Int): File =
-                File(root, "app_$name").apply { mkdirs() }
+                File(mRoot, "app_$name").apply { mkdirs() }
 
             override fun getDatabasePath(name: String): File =
                 (if (File(name).isAbsolute) File(name) else File(
-                    root,
+                    mRoot,
                     "databases/$name"
                 )).also { file ->
                     file.parentFile?.mkdirs()
                 }
         }
-        File(root, "shared_prefs").mkdirs()
+        File(mRoot, "shared_prefs").mkdirs()
         openPrimaryDatabase()
-        logs = Room.databaseBuilder(
+        mLogs = Room.databaseBuilder(
             context = base,
             klass = RequestLogDatabase::class.java,
-            name = context.getDatabasePath("request_logs.sqlite").path,
+            name = mContext.getDatabasePath("request_logs.sqlite").path,
         ).build()
     }
 
     /** 关闭测试库后只清理测试创建的目录。 */
     @After
     fun tearDown() {
-        AppModel.activePromptPresetId = previousPresetId
-        AppModel.activeAgentPolicyId = previousAgentPolicyId
-        primary.close()
-        logs.close()
-        root.deleteRecursively()
+        AppModel.activePromptPresetId = mPreviousPresetId
+        AppModel.activeAgentPolicyId = mPreviousAgentPolicyId
+        mPrimary.close()
+        mLogs.close()
+        mRoot.deleteRecursively()
     }
 
     /** 真实文件导入后，跨字节边界的章节和世界书必须一起通过备份替换与重开。 */
     @Test
     fun largeChapterAndLorebookSurviveBackupRestore(): Unit = runBlocking {
         val gson = Gson()
-        val archives = StoryArchiveRepository(context, primary, StoryArchiveCodec(gson))
-        val stories = StoryRepository(primary)
+        val archives = StoryArchiveRepository(mContext, mPrimary, StoryArchiveCodec(gson))
+        val stories = StoryRepository(mPrimary)
         val content = "文".repeat(1_048_576) + "🌙"
-        val text = File(root, "long.txt").apply { writeText(content) }
+        val text = File(mRoot, "long.txt").apply { writeText(content) }
         val draft = archives.readTextImportFromUri(Uri.fromFile(text))
         val story = archives.saveImport(draft, "Long story")
         val chapter = requireNotNull(stories.getStoryEditorData(story)).currentChapter
@@ -166,7 +167,7 @@ class PortableBackupRepositoryTest {
         assertEquals(content, stories.getChapter(story, chapter.id)?.content)
 
         // 两类故事导出分别按章、按整书查询，不能仅修复编辑页。
-        val target = Uri.fromFile(File(root, "story.json"))
+        val target = Uri.fromFile(File(mRoot, "story.json"))
         archives.exportArchiveToUri(story, target)
         assertEquals(
             content,
@@ -177,22 +178,26 @@ class PortableBackupRepositoryTest {
 
         // 书籍扩展与条目底稿都大于常见游标窗口，同时保留未知根字段。
         val extra = "海".repeat(720_000)
-        val source = File(root, "world.json").apply {
+        val source = File(mRoot, "world.json").apply {
             writeText("""{"name":"Sea","extensions":{"info":"$extra"},"entries":{"0":{"content":"wave","custom":42,"extensions":{"note":"$extra"}}}}""")
         }
-        val books = LorebookRepository(primary, gson, context)
+        val books = LorebookRepository(mPrimary, gson, mContext)
         val bookId = books.importFromUri(Uri.fromFile(source))
         val backup =
-            PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
-        val zip = Uri.fromFile(File(root, "big.zip"))
+            PortableBackupRepository(
+                mContext,
+                mPrimary,
+                BackupArchiveRepository(mContext, mPrimary)
+            )
+        val zip = Uri.fromFile(File(mRoot, "big.zip"))
         backup.exportArchive(zip)
         backup.restoreArchive(zip)
         openPrimaryDatabase()
 
         // 断言恢复库的业务值，不能仅检查文件是否生成。
-        assertEquals(content, StoryRepository(primary).getChapter(story, chapter.id)?.content)
-        val book = requireNotNull(primary.getLorebookDao().getLorebookById(bookId))
-        val entry = primary.getLorebookEntryDao().getEntriesByLorebookId(bookId).single()
+        assertEquals(content, StoryRepository(mPrimary).getChapter(story, chapter.id)?.content)
+        val book = requireNotNull(mPrimary.getLorebookDao().getLorebookById(bookId))
+        val entry = mPrimary.getLorebookEntryDao().getEntriesByLorebookId(bookId).single()
         assertEquals(extra, JSONObject(book.extensionsJson).getString("info"))
         assertEquals(extra, JSONObject(entry.extensionsJson).getString("note"))
         assertEquals(42, JSONObject(entry.rawJson).getInt("custom"))
@@ -201,7 +206,7 @@ class PortableBackupRepositoryTest {
     /** 验证跨表导入在末尾失败时回滚，复制后脚本归属独立且不会自动激活。 */
     @Test
     fun importAndCopyAreAtomicAndIsolated() = runBlocking {
-        val presets = PromptPresetRepository(primary)
+        val presets = PromptPresetRepository(mPrimary)
         val parsed = SillyTavernPresetCodec(RegexScriptCodec(Gson())).parse(
             """{"prompts":[{"identifier":"main","content":"core"},{"identifier":"x","content":"module"}],
                 "extensions":{"regex_scripts":[{"id":"dup","findRegex":"a"},{"id":"dup","findRegex":"b"}]}}""",
@@ -214,7 +219,7 @@ class PortableBackupRepositoryTest {
             "Modules"
         )
         // 在最后一步注入失败，预设、覆盖项和世界书必须一起撤销。
-        val db = primary.openHelper.writableDatabase
+        val db = mPrimary.openHelper.writableDatabase
         db.execSQL("CREATE TRIGGER reject_script BEFORE INSERT ON regex_entries BEGIN SELECT RAISE(ABORT,'reject'); END")
         assertTrue(runCatching { presets.importSillyTavernPreset(parsed, options) }.isFailure)
         db.execSQL("DROP TRIGGER reject_script")
@@ -234,7 +239,7 @@ class PortableBackupRepositoryTest {
         assertEquals(2, rows.map { it.scriptId }.distinct().size)
         assertEquals(
             "module",
-            primary.getLorebookEntryDao()
+            mPrimary.getLorebookEntryDao()
                 .getEntriesByLorebookId(requireNotNull(imported.lorebookId)).single().content
         )
         val copy = presets.create(imported.presetId, "Copy", "")
@@ -255,15 +260,15 @@ class PortableBackupRepositoryTest {
     }
 
     private suspend fun presetScripts(id: Long) =
-        primary.getPromptPresetDao().getPreset(id)?.regexGroupId?.let { group ->
-            primary.getRegexScriptDao().entries(listOf(group))
+        mPrimary.getPromptPresetDao().getPreset(id)?.regexGroupId?.let { group ->
+            mPrimary.getRegexScriptDao().entries(listOf(group))
         }.orEmpty()
 
     /** 脚本使用独立标准数组往返，手工删除来源预设时只跳过孤立文件。 */
     @Test
     fun regexScopesRoundTripAndMissingPresetIsSkipped() = runBlocking {
-        val id = PromptPresetRepository(primary).create(name = "Preset-2026", description = "")
-        val character = primary.getCharacterDao().insertOrReplace(
+        val id = PromptPresetRepository(mPrimary).create(name = "Preset-2026", description = "")
+        val character = mPrimary.getCharacterDao().insertOrReplace(
             Character(
                 name = "Alice", avatar = "", characterTags = "[]", description = "",
                 personality = "", scenario = "", firstMessages = "", examplesOfDialogue = "",
@@ -271,7 +276,7 @@ class PortableBackupRepositoryTest {
             )
         )
         val gson = Gson()
-        val regex = RegexScriptRepository(context, gson, primary, RegexScriptCodec(gson))
+        val regex = RegexScriptRepository(mContext, gson, mPrimary, RegexScriptCodec(gson))
 
         // 全局替换不能删除预设和角色脚本，未授权的角色脚本只保存不执行。
         suspend fun bind(type: RegexOwnerType, ownerId: Long): Long {
@@ -287,7 +292,7 @@ class PortableBackupRepositoryTest {
         regex.updateScripts(RegexScriptTarget(groupId = 0)) {
             listOf(RegexScript("Global", "Global", "Global", "replacement"))
         }
-        val chatId = primary.getChatSessionDao().insertOrReplace(
+        val chatId = mPrimary.getChatSessionDao().insertOrReplace(
             ChatSession(
                 characterId = character,
                 createTime = 1,
@@ -308,12 +313,16 @@ class PortableBackupRepositoryTest {
 
         // 检查归档路径及正文，排除写错文件再被错误恢复抵消的情况。
         val repository =
-            PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
-        val archive = File(root, "regex.zip")
+            PortableBackupRepository(
+                mContext,
+                mPrimary,
+                BackupArchiveRepository(mContext, mPrimary)
+            )
+        val archive = File(mRoot, "regex.zip")
         val uri = Uri.fromFile(archive)
         repository.exportArchive(uri)
-        val unpacked = File(root, "regex-unpacked").apply { mkdirs() }
-        BackupArchiveFiles.extractArchive(context, uri, unpacked)
+        val unpacked = File(mRoot, "regex-unpacked").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(mContext, uri, unpacked)
         fun ids(path: String): List<String> {
             val array = JSONArray(File(unpacked, path).readText())
             return List(array.length()) { array.getJSONObject(it).getString("id") }
@@ -331,7 +340,7 @@ class PortableBackupRepositoryTest {
         }
         repository.restoreArchive(uri)
         openPrimaryDatabase()
-        val dao = primary.getRegexScriptDao()
+        val dao = mPrimary.getRegexScriptDao()
         assertEquals("Global", dao.getGlobalScripts().single().scriptId)
         assertEquals("Preset", presetScripts(id).single().scriptId)
         assertEquals("Character", dao.getCharacterScripts(character).single().scriptId)
@@ -341,31 +350,31 @@ class PortableBackupRepositoryTest {
         zipDirectory(unpacked, archive)
         val report = BackupReport()
         PortableBackupRepository(
-            context,
-            primary,
-            BackupArchiveRepository(context, primary)
+            mContext,
+            mPrimary,
+            BackupArchiveRepository(mContext, mPrimary)
         ).restoreArchive(uri, report)
         openPrimaryDatabase()
         assertTrue(report.text().contains("missing regex owner"))
         assertTrue(presetScripts(id).isEmpty())
-        assertEquals("Global", primary.getRegexScriptDao().getGlobalScripts().single().scriptId)
+        assertEquals("Global", mPrimary.getRegexScriptDao().getGlobalScripts().single().scriptId)
     }
 
     /** 备份只保存业务行与文件，搜索派生数据不导出，完整恢复后默认关闭加速。 */
     @Test
     fun roundTripPreservesBusinessBackgroundAndPrivateFilesWithoutSearchData() = runBlocking {
-        val presets = PromptPresetRepository(primary)
+        val presets = PromptPresetRepository(mPrimary)
         val presetId = presets.create(name = "Backup template", description = "Whole-set copy")
         presets.savePrompt(presetId, 1, PromptType.Main, "")
         presets.savePrompt(presetId, 2, PromptType.StoryMain, "\n  {{char}} custom story  \n")
         presets.activate(presetId)
         File(
-            root,
+            mRoot,
             "shared_prefs/" + AppModel.kotprefName + ".xml"
         ).writeText(
             """<map><long name="activePromptPresetId" value="$presetId" /><long name="activeAgentPolicyId" value="999" /></map>""",
         )
-        val db = primary.openHelper.writableDatabase
+        val db = mPrimary.openHelper.writableDatabase
         db.execSQL(sql = "INSERT INTO search_chunks(rowid, kind, sourceId, parentId, revision, position, tokens) VALUES(42, 1, 7, 3, 1, 0, 'hello world')")
         db.execSQL("INSERT OR REPLACE INTO search_progress(kind, cursor, complete) VALUES(-2, 2, 1)")
         db.execSQL(
@@ -381,26 +390,26 @@ class PortableBackupRepositoryTest {
         db.execSQL("CREATE TABLE backup_probe(id INTEGER PRIMARY KEY, payload BLOB, note TEXT)")
         db.execSQL("INSERT INTO backup_probe VALUES(9, X'010203', NULL)")
         // 背景文件通过实际仓库提交，验证新增关系表和附件索引不会丢失。
-        val files = FileRepository(context, primary)
+        val files = FileRepository(mContext, mPrimary)
         val prepared = files.prepareStream(
             "backup-test",
             ByteArrayInputStream("background".toByteArray()),
             "image/png"
         )
-        PageBackgroundRepository(primary, files).save(
+        PageBackgroundRepository(mPrimary, files).save(
             PageBackground(
                 page = BackgroundPage.Story,
                 blur = 37
             ), prepared
         )
-        File(context.filesDir, "manifest.json").writeText("private file")
-        val archive = File(root, "snapshot.zip")
+        File(mContext.filesDir, "manifest.json").writeText("private file")
+        val archive = File(mRoot, "snapshot.zip")
         PortableBackupRepository(
-            mContext = context,
-            mDatabase = primary,
+            mContext = mContext,
+            mDatabase = mPrimary,
             mLegacyRepository = BackupArchiveRepository(
-                mContext = context,
-                mDatabase = primary,
+                mContext = mContext,
+                mDatabase = mPrimary,
             ),
         ).exportArchive(Uri.fromFile(archive))
         ZipFile(archive).use { zip ->
@@ -427,32 +436,32 @@ class PortableBackupRepositoryTest {
         presets.delete(presetId)
         db.execSQL("DELETE FROM search_chunks")
         db.execSQL("DELETE FROM backup_probe")
-        File(context.filesDir, "manifest.json").writeText("changed")
+        File(mContext.filesDir, "manifest.json").writeText("changed")
         PortableBackupRepository(
-            mContext = context,
-            mDatabase = primary,
+            mContext = mContext,
+            mDatabase = mPrimary,
             mLegacyRepository = BackupArchiveRepository(
-                mContext = context,
-                mDatabase = primary,
+                mContext = mContext,
+                mDatabase = mPrimary,
             ),
         ).restoreArchive(Uri.fromFile(archive))
         openPrimaryDatabase()
         // 正文与 SP 选择分别随完整备份恢复，空串不能变回默认值。
-        val restoredPreset = PromptPresetRepository(primary).getDetail(presetId).snapshot
+        val restoredPreset = PromptPresetRepository(mPrimary).getDetail(presetId).snapshot
         assertTrue(
-            File(root, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
+            File(mRoot, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
                 .contains("value=\"$presetId\"")
         )
         assertEquals(presetId, restoredPreset.presetId)
         assertTrue(
-            File(root, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
+            File(mRoot, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
                 .contains("""name="activeAgentPolicyId" value="${AgentPolicy.BUILTIN_ID}""""),
         )
         assertEquals(3L, restoredPreset.revision)
         assertEquals("", restoredPreset.mainPrompt)
         assertEquals("\n  {{char}} custom story  \n", restoredPreset.storyMainPrompt)
         // 空检索结构仍须通过 Room 校验；之前的启用状态也不会随归档恢复。
-        val restored = primary.openHelper.writableDatabase
+        val restored = mPrimary.openHelper.writableDatabase
         restored.query("SELECT docid FROM search_chunks_fts WHERE search_chunks_fts MATCH 'hello'")
             .use { cursor ->
                 assertFalse(cursor.moveToFirst())
@@ -474,30 +483,31 @@ class PortableBackupRepositoryTest {
         }
         assertEquals(
             "background",
-            File(context.getDir("repository", 0), prepared.file.hash).readText()
+            File(mContext.getDir("repository", 0), prepared.file.hash).readText()
         )
-        assertEquals("private file", File(context.filesDir, "manifest.json").readText())
-        assertTrue(FileRepository(context, primary).getFileEntity(prepared.file.uuid) != null)
+        assertEquals("private file", File(mContext.filesDir, "manifest.json").readText())
+        assertTrue(FileRepository(mContext, mPrimary).getFileEntity(prepared.file.uuid) != null)
     }
 
     /** 无效归档必须在关闭或覆盖任何当前数据库之前拒绝。 */
     @Test
     fun invalidArchiveLeavesLiveDataReadable() = runBlocking {
-        primary.openHelper.writableDatabase.execSQL("CREATE TABLE backup_probe(value TEXT)")
-        primary.openHelper.writableDatabase.execSQL("INSERT INTO backup_probe VALUES('unchanged')")
-        val archive = File(root, "invalid.zip").apply { writeText("invalid archive") }
+        mPrimary.openHelper.writableDatabase.execSQL("CREATE TABLE backup_probe(value TEXT)")
+        mPrimary.openHelper.writableDatabase.execSQL("INSERT INTO backup_probe VALUES('unchanged')")
+        val archive = File(mRoot, "invalid.zip").apply { writeText("invalid archive") }
         val result = runCatching {
             PortableBackupRepository(
-                mContext = context,
-                mDatabase = primary,
+                mContext = mContext,
+                mDatabase = mPrimary,
                 mLegacyRepository = BackupArchiveRepository(
-                    mContext = context,
-                    mDatabase = primary,
+                    mContext = mContext,
+                    mDatabase = mPrimary,
                 ),
             ).restoreArchive(Uri.fromFile(archive))
         }
         assertTrue(result.isFailure)
-        primary.openHelper.readableDatabase.query("SELECT value FROM backup_probe").use { cursor ->
+        // 沿用恢复前的连接读取探针，确保拒绝归档时没有关闭或替换当前库。
+        mPrimary.openHelper.readableDatabase.query("SELECT value FROM backup_probe").use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals("unchanged", cursor.getString(0))
         }
@@ -506,7 +516,7 @@ class PortableBackupRepositoryTest {
     /** FTS4 暂存库正确通过完整性校验，恢复准备后仅保留可供手动重建的空结构。 */
     @Test
     fun stagedFtsDatabasePassesValidationAndStartsWithSearchDisabled() {
-        val staged = File(root, "staged-fts.sqlite")
+        val staged = File(mRoot, "staged-fts.sqlite")
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val candidate = Room.databaseBuilder(base, AppDatabase::class.java, staged.path).build()
         try {
@@ -519,8 +529,9 @@ class PortableBackupRepositoryTest {
             candidate.close()
         }
 
-        BackupDatabaseValidator.preparePrimaryForRestore(context, staged)
+        BackupDatabaseValidator.preparePrimaryForRestore(mContext, staged)
 
+        // 重新打开暂存库，核对旧索引和构建进度都已失效。
         val reopened = Room.databaseBuilder(base, AppDatabase::class.java, staged.path).build()
         try {
             reopened.openHelper.readableDatabase.query(
@@ -567,27 +578,27 @@ class PortableBackupRepositoryTest {
             name = "native", protocol = LLMProviderProtocol.GeminiInteractions,
             baseUrl = "https://example.invalid/v1", requestBodyPatchJson = "{}",
         )
-        val legacyId = primary.getLLMProviderDao().insertOrReplace(legacy)
-        val nativeId = primary.getLLMProviderDao().insertOrReplace(native)
+        val legacyId = mPrimary.getLLMProviderDao().insertOrReplace(legacy)
+        val nativeId = mPrimary.getLLMProviderDao().insertOrReplace(native)
         val repository = PortableBackupRepository(
-            context,
-            primary,
-            BackupArchiveRepository(context, primary)
+            mContext,
+            mPrimary,
+            BackupArchiveRepository(mContext, mPrimary)
         )
-        val uri = Uri.fromFile(File(root, "gemini.zip"))
+        val uri = Uri.fromFile(File(mRoot, "gemini.zip"))
         // 先移除在线行，再恢复并重新打开 Room，避免误读原库数据。
         repository.exportArchive(uri)
-        primary.getLLMProviderDao().deleteProviderById(nativeId)
-        primary.getLLMProviderDao().deleteProviderById(legacyId)
+        mPrimary.getLLMProviderDao().deleteProviderById(nativeId)
+        mPrimary.getLLMProviderDao().deleteProviderById(legacyId)
         repository.restoreArchive(uri)
         openPrimaryDatabase()
         assertEquals(
             legacy.copy(id = legacyId),
-            primary.getLLMProviderDao().getProviderById(legacyId)
+            mPrimary.getLLMProviderDao().getProviderById(legacyId)
         )
         assertEquals(
             native.copy(id = nativeId),
-            primary.getLLMProviderDao().getProviderById(nativeId)
+            mPrimary.getLLMProviderDao().getProviderById(nativeId)
         )
     }
 
@@ -595,10 +606,10 @@ class PortableBackupRepositoryTest {
     @Test
     fun sameDeviceRestoreStopsRunsAndRetainsHttpCredentials() = runBlocking {
         val application = koinApplication {
-            androidContext(context)
+            androidContext(mContext)
             modules(createAppModules(), module {
-                single<AppDatabase> { primary }
-                single<RequestLogDatabase> { logs }
+                single<AppDatabase> { mPrimary }
+                single<RequestLogDatabase> { mLogs }
             })
         }
         try {
@@ -622,7 +633,7 @@ class PortableBackupRepositoryTest {
             configurations.save(connection)
             val tool = configurations.template(false).copy(connectionId = connection.id)
             configurations.save(tool)
-            val character = primary.getCharacterDao().insertOrReplace(
+            val character = mPrimary.getCharacterDao().insertOrReplace(
                 Character(
                     name = "Agent backup",
                     avatar = "",
@@ -635,7 +646,7 @@ class PortableBackupRepositoryTest {
                     postHistoryInstructions = ""
                 )
             )
-            val chat = primary.getChatSessionDao().insertOrReplace(
+            val chat = mPrimary.getChatSessionDao().insertOrReplace(
                 ChatSession(
                     characterId = character,
                     createTime = 1,
@@ -653,14 +664,16 @@ class PortableBackupRepositoryTest {
             val policyId =
                 runs.savePolicy(AgentPolicy(name = "Backup policy", toolOverridesJson = overrides))
             runs.activatePolicy(policyId)
-            File(root, "shared_prefs/" + AppModel.kotprefName + ".xml")
+            File(mRoot, "shared_prefs/" + AppModel.kotprefName + ".xml")
                 .writeText("""<map><long name="activeAgentPolicyId" value="$policyId" /></map>""")
-            koin.get<SceneStateRepository>().applyAgentProposal(
-                conversation,
-                0,
-                listOf(SceneStateChange(listOf("location"), JsonPrimitive("rain"))),
-                0
-            )
+            mPrimary.withTransaction {
+                koin.get<SceneStateRepository>().applyAgentProposal(
+                    conversation,
+                    0,
+                    listOf(SceneStateChange(listOf("location"), JsonPrimitive("rain"))),
+                    0
+                )
+            }
             val token = runs.start(conversation, character, 1)
             runs.checkpoint(
                 token,
@@ -669,14 +682,14 @@ class PortableBackupRepositoryTest {
                 "private-checkpoint-fixture",
                 runs.readCheckpoint(token.runId)?.get("fixture")?.asString
             )
-            primary.getAgentRunDao().updateRun(
+            mPrimary.getAgentRunDao().updateRun(
                 requireNotNull(runs.get(token.runId)).copy(
                     state = AgentRunState.WaitingForUser,
                     expiresAt = System.currentTimeMillis() + 60_000
                 )
             )
             // 完整备份保留连接引用，恢复时仍可读取同一安装中的密文。
-            val archive = File(root, "http-agent.zip")
+            val archive = File(mRoot, "http-agent.zip")
             val backup = koin.get<PortableBackupRepository>()
             backup.exportArchive(Uri.fromFile(archive))
             ZipFile(archive).use { zip ->
@@ -689,32 +702,32 @@ class PortableBackupRepositoryTest {
             }
             backup.restoreArchive(Uri.fromFile(archive))
             openPrimaryDatabase()
-            assertEquals(connection, primary.getToolConfigDao().connection(connection.id))
-            assertEquals(tool.id, primary.getToolConfigDao().tools().single().id)
-            val restoredCredentials = ToolCredentialRepository(context)
+            assertEquals(connection, mPrimary.getToolConfigDao().connection(connection.id))
+            assertEquals(tool.id, mPrimary.getToolConfigDao().tools().single().id)
+            val restoredCredentials = ToolCredentialRepository(mContext)
             assertEquals("private-http-fixture-key", restoredCredentials.read(reference))
             // 引用本身不能重建已经删除的本机密文。
             credentials.delete(reference)
             assertNull(restoredCredentials.read(reference))
-            val restored = requireNotNull(primary.getAgentRunDao().run(token.runId))
+            val restored = requireNotNull(mPrimary.getAgentRunDao().run(token.runId))
             assertEquals(AgentRunState.Interrupted, restored.state)
             assertNull(restored.activeConversationKey)
             assertNull(
                 AgentRunRepository(
-                    primary,
+                    mPrimary,
                     BuiltinToolRegistrations.catalog.defaultToolIds
                 ).readCheckpoint(token.runId)
             )
-            val restoredPolicy = requireNotNull(primary.getAgentRunDao().policy(policyId))
+            val restoredPolicy = requireNotNull(mPrimary.getAgentRunDao().policy(policyId))
             assertEquals("Backup policy", restoredPolicy.name)
             assertEquals(overrides, restoredPolicy.toolOverridesJson)
             assertTrue(
-                File(root, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
+                File(mRoot, "shared_prefs/" + AppModel.kotprefName + ".xml").readText()
                     .contains("""name="activeAgentPolicyId" value="$policyId""""),
             )
             assertTrue(
                 requireNotNull(
-                    primary.getSceneStateDao().get(conversation.key)
+                    mPrimary.getSceneStateDao().get(conversation.key)
                 ).stateJson.contains("rain")
             )
         } finally {
@@ -726,28 +739,28 @@ class PortableBackupRepositoryTest {
     /** 全量恢复同时保留三类归属、开关和修订，损坏的记忆行会在替换主库前被拒绝。 */
     @Test
     fun memoryBackupRoundTripRejectsTamperedCurrentSnapshot() = runBlocking {
-        val character = primary.getCharacterDao().insertOrReplace(
+        val character = mPrimary.getCharacterDao().insertOrReplace(
             Character(
                 name = "Archivist", avatar = "", characterTags = "[]", description = "",
                 personality = "", scenario = "", firstMessages = "", examplesOfDialogue = "",
                 postHistoryInstructions = ""
             )
         )
-        val reader = primary.getCharacterDao().insertOrReplace(
-            requireNotNull(primary.getCharacterDao().getCharacterById(character))
+        val reader = mPrimary.getCharacterDao().insertOrReplace(
+            requireNotNull(mPrimary.getCharacterDao().getCharacterById(character))
                 .copy(id = 0, name = "Reader")
         )
-        val single = primary.getChatSessionDao().insertOrReplace(
+        val single = mPrimary.getChatSessionDao().insertOrReplace(
             ChatSession(
                 characterId = character, createTime = 1, latestTime = 1, lorebookEntrySet = "[]",
                 title = "Archive", userNote = "", agentEnabled = true
             )
         )
-        val group = primary.getGroupChatSessionDao().insertOrReplace(
+        val group = mPrimary.getGroupChatSessionDao().insertOrReplace(
             GroupChatSession(title = "Group archive", createTime = 1, latestTime = 1)
         )
-        primary.getGroupChatMemberDao().insertOrIgnore(GroupChatMember(group, reader, 0))
-        val memories = MemoryRepository(primary)
+        mPrimary.getGroupChatMemberDao().insertOrIgnore(GroupChatMember(group, reader, 0))
+        val memories = MemoryRepository(mPrimary)
         val common = memories.save(MemoryTarget.Character(character), MemoryDraft("Original"))
         val updated =
             memories.save(common.target, MemoryDraft("Common memory", pinned = true), common.ref, 1)
@@ -762,7 +775,7 @@ class PortableBackupRepositoryTest {
         )
         memories.updateSettings(local.target, inherit = false, recall = true)
         val originalText = "The lighthouse is green."
-        val sourceId = primary.getChatMessageDao().insertOrReplace(
+        val sourceId = mPrimary.getChatMessageDao().insertOrReplace(
             ChatMessage(
                 sessionId = single,
                 createTime = 1,
@@ -785,21 +798,21 @@ class PortableBackupRepositoryTest {
                 )
             )
         )
-        val archive = File(root, "memories.zip")
+        val archive = File(mRoot, "memories.zip")
         val backup = PortableBackupRepository(
-            context,
-            primary,
-            BackupArchiveRepository(context, primary)
+            mContext,
+            mPrimary,
+            BackupArchiveRepository(mContext, mPrimary)
         )
         backup.exportArchive(Uri.fromFile(archive))
         // 破坏归档快照后验证当前数据库仍可读，再使用原包执行真正的替换。
-        val unpacked = File(root, "unpacked-memories").apply { mkdirs() }
-        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val unpacked = File(mRoot, "unpacked-memories").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(mContext, Uri.fromFile(archive), unpacked)
         val badRows = File(unpacked, "tables/memories.jsonl")
         val rows = badRows.readLines().map(::JSONObject)
         rows.single { it.getLong("id") == updated.ref.id }.put("body", "Inconsistent snapshot")
         badRows.writeText(rows.joinToString("\n", postfix = "\n"))
-        val badArchive = File(root, "invalid-memories.zip")
+        val badArchive = File(mRoot, "invalid-memories.zip")
         zipDirectory(unpacked, badArchive)
         assertTrue(runCatching { backup.restoreArchive(Uri.fromFile(badArchive)) }.isFailure)
         assertEquals(
@@ -821,7 +834,7 @@ class PortableBackupRepositoryTest {
             memories.history(private.target, private.ref).first().fields.content.body
         )
         // 保留记忆与索引原样，只编辑用户能直接打开的聊天 JSONL。
-        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        BackupArchiveFiles.extractArchive(mContext, Uri.fromFile(archive), unpacked)
         val transcript = File(unpacked, "chats").listFiles().orEmpty().single()
         val original = transcript.readText()
         assertTrue(original.contains(originalText))
@@ -834,9 +847,9 @@ class PortableBackupRepositoryTest {
         assertTrue(report.text().contains("[WARN] Invalidated 1 memory sources"))
         assertEquals(
             "The lighthouse is red.",
-            primary.getChatMessageDao().getMessageById(sourceId)?.content
+            mPrimary.getChatMessageDao().getMessageById(sourceId)?.content
         )
-        val restored = MemoryRepository(primary)
+        val restored = MemoryRepository(mPrimary)
         val changed = restored.history(local.target, derived.ref).first()
         assertFalse(changed.sources.single().valid)
         assertEquals("Disputed", changed.fields.content.status)
@@ -851,7 +864,7 @@ class PortableBackupRepositoryTest {
             "Group memory",
             restored.history(shared.target, shared.ref).first().fields.content.body
         )
-        assertTrue(requireNotNull(primary.getChatSessionDao().getSessionById(single)).agentEnabled)
+        assertTrue(requireNotNull(mPrimary.getChatSessionDao().getSessionById(single)).agentEnabled)
         assertFalse(restored.targetInfo(local.target).inherit)
         assertTrue(restored.targetInfo(local.target).recall)
     }
@@ -860,7 +873,7 @@ class PortableBackupRepositoryTest {
     @Test
     fun duplicateConversationOrSceneBoundaryIsRejectedBeforeReplacement(): Unit = runBlocking {
         // 原会话有独立剧情，正文用于区分复制后改过的会话。
-        val character = primary.getCharacterDao().insertOrReplace(
+        val character = mPrimary.getCharacterDao().insertOrReplace(
             Character(
                 name = "Archivist",
                 avatar = "",
@@ -873,12 +886,12 @@ class PortableBackupRepositoryTest {
                 postHistoryInstructions = "",
             )
         )
-        val files = FileRepository(context, primary)
-        val runs = AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
-        val scenes = SceneStateRepository(primary, runs)
+        val files = FileRepository(mContext, mPrimary)
+        val runs = AgentRunRepository(mPrimary, BuiltinToolRegistrations.catalog.defaultToolIds)
+        val scenes = SceneStateRepository(mPrimary, runs)
         val chats = ChatRepository(
-            primary, Gson(), MessageImageRepository(primary, files),
-            UserPersonaRepository(primary, files), MemoryRepository(primary), scenes
+            mPrimary, Gson(), MessageImageRepository(mPrimary, files),
+            UserPersonaRepository(mPrimary, files), MemoryRepository(mPrimary), scenes
         )
         val id = chats.createSession(
             character,
@@ -889,7 +902,7 @@ class PortableBackupRepositoryTest {
         )
         val conversation = ConversationRef.Single(id)
         val floor = chats.createMessage(id, ChatMessage.Source.User, "Original message")
-        primary.withTransaction {
+        mPrimary.withTransaction {
             runs.ensureConversationState(conversation)
             scenes.applyAgentProposal(
                 conversation = conversation,
@@ -899,18 +912,18 @@ class PortableBackupRepositoryTest {
             )
         }
         // 群聊与单聊允许使用相同的数字主键，但分别检查各自的消息及剧情。
-        val group = primary.getGroupChatSessionDao().insertOrReplace(
+        val group = mPrimary.getGroupChatSessionDao().insertOrReplace(
             GroupChatSession(title = "Group archive", createTime = 1, latestTime = 1)
         )
-        primary.getGroupChatMemberDao().insertOrIgnore(GroupChatMember(group, character, 0))
-        val message = primary.getGroupChatMessageDao().insertOrReplace(
+        mPrimary.getGroupChatMemberDao().insertOrIgnore(GroupChatMember(group, character, 0))
+        val message = mPrimary.getGroupChatMessageDao().insertOrReplace(
             GroupChatMessage(
                 sessionId = group, createTime = 1, source = GroupChatMessage.Source.User,
                 content = "Original message", speakerNameSnapshot = "User",
             )
         )
         val groupConversation = ConversationRef.Group(group)
-        primary.withTransaction {
+        mPrimary.withTransaction {
             runs.ensureConversationState(groupConversation)
             scenes.applyAgentProposal(
                 conversation = groupConversation,
@@ -920,19 +933,19 @@ class PortableBackupRepositoryTest {
             )
         }
         val backup = PortableBackupRepository(
-            context, primary, BackupArchiveRepository(context, primary)
+            mContext, mPrimary, BackupArchiveRepository(mContext, mPrimary)
         )
-        val archive = File(root, "scene.zip")
+        val archive = File(mRoot, "scene.zip")
         backup.exportArchive(Uri.fromFile(archive))
-        val unpacked = File(root, "scene-archive").apply { mkdirs() }
-        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val unpacked = File(mRoot, "scene-archive").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(mContext, Uri.fromFile(archive), unpacked)
 
         // 只复制可编辑的文档，不改变通用表。每次拒绝后继续使用同一原库。
         for (directory in listOf("chats", "group-chats")) {
             checkDuplicateSceneDocuments(backup, unpacked, directory)
             assertEquals(
                 "Original message",
-                primary.getChatMessageDao().getMessagesBySessionId(id).single().content
+                mPrimary.getChatMessageDao().getMessagesBySessionId(id).single().content
             )
             assertTrue(scenes.get(conversation).stateJson.contains("tower"))
             assertTrue(scenes.get(ConversationRef.Group(group)).stateJson.contains("bridge"))
@@ -940,7 +953,7 @@ class PortableBackupRepositoryTest {
         // 原件未复制时可以完成替库，两个会话保留各自的剧情。
         backup.restoreArchive(Uri.fromFile(archive))
         openPrimaryDatabase()
-        val dao = primary.getSceneStateDao()
+        val dao = mPrimary.getSceneStateDao()
         assertTrue(requireNotNull(dao.get(conversation.key)).stateJson.contains("tower"))
         assertTrue(requireNotNull(dao.get(ConversationRef.Group(group).key)).stateJson.contains("bridge"))
     }
@@ -951,7 +964,7 @@ class PortableBackupRepositoryTest {
         val transcript = File(unpacked, directory).listFiles().orEmpty().single()
         val original = transcript.readText()
         assertTrue(original.contains("Original message"))
-        val invalid = File(root, "ambiguous.zip")
+        val invalid = File(mRoot, "ambiguous.zip")
         suspend fun expectRejection(reason: String) {
             zipDirectory(unpacked, invalid)
             val error =
@@ -976,9 +989,10 @@ class PortableBackupRepositoryTest {
         transcript.writeText(original)
     }
 
+    /** 恢复手工修改的开关时，删除中间消息后仍须保留幸存楼层对应的剧情。 */
     @Test
     fun editedBooleanAndRemovedMiddleMessageRestoreWithSceneHistory(): Unit = runBlocking {
-        val character = primary.getCharacterDao().insertOrReplace(
+        val character = mPrimary.getCharacterDao().insertOrReplace(
             Character(
                 name = "Archivist",
                 avatar = "",
@@ -991,12 +1005,12 @@ class PortableBackupRepositoryTest {
                 postHistoryInstructions = "",
             )
         )
-        val files = FileRepository(context, primary)
-        val runs = AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
-        val scenes = SceneStateRepository(primary, runs)
+        val files = FileRepository(mContext, mPrimary)
+        val runs = AgentRunRepository(mPrimary, BuiltinToolRegistrations.catalog.defaultToolIds)
+        val scenes = SceneStateRepository(mPrimary, runs)
         val chats = ChatRepository(
-            primary, Gson(), MessageImageRepository(primary, files),
-            UserPersonaRepository(primary, files), MemoryRepository(primary), scenes
+            mPrimary, Gson(), MessageImageRepository(mPrimary, files),
+            UserPersonaRepository(mPrimary, files), MemoryRepository(mPrimary), scenes
         )
         val id = chats.createSession(
             character,
@@ -1009,7 +1023,7 @@ class PortableBackupRepositoryTest {
         val first = chats.createMessage(id, ChatMessage.Source.User, "Before")
         val middle = chats.createMessage(id, ChatMessage.Source.Char, "Removed")
         val last = chats.createMessage(id, ChatMessage.Source.User, "After")
-        primary.withTransaction {
+        mPrimary.withTransaction {
             runs.ensureConversationState(conversation)
             scenes.applyAgentProposal(
                 conversation,
@@ -1028,14 +1042,14 @@ class PortableBackupRepositoryTest {
 
         // 归档允许手工改开关的 JSON 布尔值，剧情旧锚点仍必须对应幸存的楼层。
         val backup = PortableBackupRepository(
-            context,
-            primary,
-            BackupArchiveRepository(context, primary)
+            mContext,
+            mPrimary,
+            BackupArchiveRepository(mContext, mPrimary)
         )
-        val archive = File(root, "scene.zip")
+        val archive = File(mRoot, "scene.zip")
         backup.exportArchive(Uri.fromFile(archive))
-        val unpacked = File(root, "scene-archive").apply { mkdirs() }
-        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val unpacked = File(mRoot, "scene-archive").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(mContext, Uri.fromFile(archive), unpacked)
         val transcript = File(unpacked, "chats").listFiles().orEmpty().single()
         val lines = transcript.readLines().toMutableList()
         val header = JSONObject(lines.first())
@@ -1045,17 +1059,17 @@ class PortableBackupRepositoryTest {
         zipDirectory(unpacked, archive)
         backup.restoreArchive(Uri.fromFile(archive))
         openPrimaryDatabase()
-        assertTrue(requireNotNull(primary.getChatSessionDao().getSessionById(id)).agentEnabled)
+        assertTrue(requireNotNull(mPrimary.getChatSessionDao().getSessionById(id)).agentEnabled)
         assertEquals(
             listOf(first, last),
-            primary.getChatMessageDao().getMessagesBySessionId(id).map { it.id })
+            mPrimary.getChatMessageDao().getMessagesBySessionId(id).map { it.id })
         assertEquals(
             listOf(first, last),
-            primary.getSceneStateDao().revisions(conversation.key)
+            mPrimary.getSceneStateDao().revisions(conversation.key)
                 .map { it.effectiveAfterMessageId })
         assertTrue(
             requireNotNull(
-                primary.getSceneStateDao().get(conversation.key)
+                mPrimary.getSceneStateDao().get(conversation.key)
             ).stateJson.contains("tower")
         )
     }
@@ -1065,7 +1079,7 @@ class PortableBackupRepositoryTest {
     fun promotedMemoryRestoresAfterLeavingSourceGroup() = runBlocking {
         // 建立可实际移出一人的群聊，来源完全使用群消息而非用户独立确认。
         val characters = listOf("Departing", "Remaining", "Other").map { name ->
-            primary.getCharacterDao().insertOrReplace(
+            mPrimary.getCharacterDao().insertOrReplace(
                 Character(
                     name = name,
                     avatar = "",
@@ -1079,29 +1093,29 @@ class PortableBackupRepositoryTest {
                 )
             )
         }
-        val files = FileRepository(context, primary)
-        val memories = MemoryRepository(primary)
+        val files = FileRepository(mContext, mPrimary)
+        val memories = MemoryRepository(mPrimary)
         val groups = GroupChatRepository(
-            primary,
+            mPrimary,
             Gson(),
-            MessageImageRepository(primary, files),
-            UserPersonaRepository(primary, files),
+            MessageImageRepository(mPrimary, files),
+            UserPersonaRepository(mPrimary, files),
             memories,
             mScenes = SceneStateRepository(
-                primary,
-                AgentRunRepository(primary, BuiltinToolRegistrations.catalog.defaultToolIds)
+                mPrimary,
+                AgentRunRepository(mPrimary, BuiltinToolRegistrations.catalog.defaultToolIds)
             ),
         )
-        val group = primary.getGroupChatSessionDao()
+        val group = mPrimary.getGroupChatSessionDao()
             .insertOrReplace(GroupChatSession(title = "Source", createTime = 1, latestTime = 1))
-        primary.getGroupChatMemberDao().insertOrReplaceAll(characters.mapIndexed { index, id ->
+        mPrimary.getGroupChatMemberDao().insertOrReplaceAll(characters.mapIndexed { index, id ->
             GroupChatMember(
                 group,
                 id,
                 index
             )
         })
-        val message = primary.getGroupChatMessageDao().insertOrReplace(
+        val message = mPrimary.getGroupChatMessageDao().insertOrReplace(
             GroupChatMessage(
                 sessionId = group, createTime = 1, source = GroupChatMessage.Source.User,
                 content = "Original group evidence", speakerNameSnapshot = "User",
@@ -1111,12 +1125,12 @@ class PortableBackupRepositoryTest {
             MemoryTarget.Group(group),
             MemoryDraft("Promoted fact", privateCharacterId = characters.first())
         )
-        val revision = primary.getMemoryDao().revisions(source.ref.id).single()
-        primary.openHelper.writableDatabase.execSQL(
+        val revision = mPrimary.getMemoryDao().revisions(source.ref.id).single()
+        mPrimary.openHelper.writableDatabase.execSQL(
             "DELETE FROM memory_sources WHERE revisionId = ?",
             arrayOf(revision.id)
         )
-        primary.getMemoryDao().insertSources(
+        mPrimary.getMemoryDao().insertSources(
             listOf(
                 MemorySourceEntity(
                     fields = MemorySourceFields(
@@ -1136,29 +1150,29 @@ class PortableBackupRepositoryTest {
         groups.removeMember(group, characters.first(), expectedMemoryCount = 1)
 
         // 真实备份恢复会重新执行整库业务校验；先删除在线条目以验证归档确实还原了它。
-        val archive = File(root, "promoted-after-removal.zip")
+        val archive = File(mRoot, "promoted-after-removal.zip")
         val backup = PortableBackupRepository(
-            context,
-            primary,
-            BackupArchiveRepository(context, primary)
+            mContext,
+            mPrimary,
+            BackupArchiveRepository(mContext, mPrimary)
         )
         backup.exportArchive(Uri.fromFile(archive))
         memories.delete(promoted.target, promoted.ref, 1)
         backup.restoreArchive(Uri.fromFile(archive))
         openPrimaryDatabase()
-        val restored = MemoryRepository(primary).history(promoted.target, promoted.ref).single()
+        val restored = MemoryRepository(mPrimary).history(promoted.target, promoted.ref).single()
         assertEquals("Promoted fact", restored.fields.content.body)
         assertEquals("PromotedSnapshot", restored.sources.single().sourceKind)
         assertEquals("Original group evidence", restored.sources.single().quote)
         assertNull(restored.sources.single().groupMessageId)
         assertTrue(
-            primary.getGroupChatMemberDao().getMembers(group)
+            mPrimary.getGroupChatMemberDao().getMembers(group)
                 .none { it.characterId == characters.first() })
         assertEquals(
             "Original group evidence",
-            primary.getGroupChatMessageDao().getMessageById(message)?.content
+            mPrimary.getGroupChatMessageDao().getMessageById(message)?.content
         )
-        MemoryRestoreValidator.validate(primary.openHelper.writableDatabase)
+        MemoryRestoreValidator.validate(mPrimary.openHelper.writableDatabase)
     }
 
     /** 完整备份保留多开场白的空段与空白，旧 v3 未带扩展的角色仍可恢复。 */
@@ -1170,7 +1184,7 @@ class PortableBackupRepositoryTest {
             "Legacy hello",
             ""
         )
-        val database = primary.openHelper.writableDatabase
+        val database = mPrimary.openHelper.writableDatabase
         // 同时保留备用开场白，确认附加主开场白不会被合并到另一个业务字段。
         greetings.forEachIndexed { index, firstMessages ->
             database.execSQL(
@@ -1180,15 +1194,15 @@ class PortableBackupRepositoryTest {
                 arrayOf<Any>(index + 1, "Greeting-$index", firstMessages, "[\"Alternate\"]")
             )
         }
-        val archive = File(root, "greetings.zip")
+        val archive = File(mRoot, "greetings.zip")
         val repository = PortableBackupRepository(
-            context,
-            primary,
-            BackupArchiveRepository(context, primary)
+            mContext,
+            mPrimary,
+            BackupArchiveRepository(mContext, mPrimary)
         )
         repository.exportArchive(Uri.fromFile(archive))
-        val unpacked = File(root, "unpacked-greetings").apply { mkdirs() }
-        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val unpacked = File(mRoot, "unpacked-greetings").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(mContext, Uri.fromFile(archive), unpacked)
         val legacyCard = File(unpacked, "characters/Greeting-2-3.json")
         val legacyDocument = JSONObject(legacyCard.readText())
         legacyDocument.getJSONObject("rpclient_backup").remove("additionalFirstMessages")
@@ -1198,7 +1212,7 @@ class PortableBackupRepositoryTest {
         // 经过真实数据库替换与重新打开后验证原始字段，避免仅验证序列化表面结构。
         repository.restoreArchive(Uri.fromFile(archive))
         openPrimaryDatabase()
-        primary.openHelper.readableDatabase.query(
+        mPrimary.openHelper.readableDatabase.query(
             "SELECT firstMessages, alternateGreetings FROM character ORDER BY id"
         ).use { cursor ->
             greetings.forEach { expected ->
@@ -1213,14 +1227,14 @@ class PortableBackupRepositoryTest {
     /** 超大模型正文和原始 HTTP 凭据不进入归档，也不影响业务备份的成功。 */
     @Test
     fun requestLogsAreExcludedFromPortableBackup() = runBlocking {
-        val database = logs.openHelper.writableDatabase
+        val database = mLogs.openHelper.writableDatabase
         database.execSQL(
             "INSERT INTO llm_request_logs VALUES(7, 1, 'test', 'Custom', 'OpenAICompatible', " +
                 "'model', 0, CAST(zeroblob(16777217) AS TEXT), 'private-model-response')"
         )
         seedHttpLog()
-        val archive = File(root, "without-logs.zip")
-        PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
+        val archive = File(mRoot, "without-logs.zip")
+        PortableBackupRepository(mContext, mPrimary, BackupArchiveRepository(mContext, mPrimary))
             .exportArchive(Uri.fromFile(archive))
 
         // 直接检查压缩包，避免恢复端过滤旧日志掩盖导出泄漏。
@@ -1236,7 +1250,7 @@ class PortableBackupRepositoryTest {
     /** 旧版清单中的日志项无需解压或校验，业务文件仍须通过原有摘要检查。 */
     @Test
     fun legacyChecksumManifestSkipsOnlyRequestLogs() {
-        val stage = File(root, "legacy-manifest").apply { mkdirs() }
+        val stage = File(mRoot, "legacy-manifest").apply { mkdirs() }
         val schema = File(stage, "schema.json").apply { writeText("{}") }
         val manifest = JSONObject().put(
             schema.name, JSONObject().put("size", schema.length())
@@ -1253,10 +1267,10 @@ class PortableBackupRepositoryTest {
             File(stage, path).apply { parentFile!!.mkdirs() }.writeText("obsolete")
             manifest.put(path, JSONObject())
         }
-        val archive = File(root, "legacy-manifest.zip")
+        val archive = File(mRoot, "legacy-manifest.zip")
         zipDirectory(stage, archive)
-        val unpacked = File(root, "legacy-extracted").apply { mkdirs() }
-        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val unpacked = File(mRoot, "legacy-extracted").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(mContext, Uri.fromFile(archive), unpacked)
         assertTrue(oldLogs.none { File(unpacked, it).exists() })
         BackupArchiveFiles.validateChecksums(unpacked, manifest)
         File(unpacked, schema.name).writeText("[]")
@@ -1271,43 +1285,48 @@ class PortableBackupRepositoryTest {
     /** 旧归档即使携带不可解析的日志，也必须恢复业务数据并保留当前两类日志。 */
     @Test
     fun legacyRequestLogsAreIgnoredAndLocalLogsStayOpen() = runBlocking {
-        val archive = File(root, "legacy-logs.zip")
+        val archive = File(mRoot, "legacy-logs.zip")
         val repository =
-            PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
-        File(context.filesDir, "probe").writeText("from archive")
+            PortableBackupRepository(
+                mContext,
+                mPrimary,
+                BackupArchiveRepository(mContext, mPrimary)
+            )
+        File(mContext.filesDir, "probe").writeText("from archive")
         repository.exportArchive(Uri.fromFile(archive))
-        val unpacked = File(root, "unpacked").apply { mkdirs() }
-        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val unpacked = File(mRoot, "unpacked").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(mContext, Uri.fromFile(archive), unpacked)
         File(unpacked, "app-data/request-log-schema.json").writeText("invalid schema")
         File(unpacked, "request-logs").mkdirs()
         File(unpacked, "request-logs/llm_request_logs.jsonl").writeText("invalid log")
         zipDirectory(unpacked, archive)
 
         // 归档创建后才产生的本地日志必须保留，防止误用空库替换。
-        File(context.filesDir, "probe").writeText("local")
+        File(mContext.filesDir, "probe").writeText("local")
         val id = seedHttpLog()
-        logs.openHelper.writableDatabase.execSQL(
+        mLogs.openHelper.writableDatabase.execSQL(
             "INSERT INTO llm_request_logs VALUES(7, 1, 'test', 'Custom', 'OpenAICompatible', " +
                 "'model', 0, 'local request', 'local response')"
         )
         repository.restoreArchive(Uri.fromFile(archive))
-        assertEquals("from archive", File(context.filesDir, "probe").readText())
-        assertTrue(logs.isOpen)
-        val http = logs.getHttpRequestLogDao()
+        assertEquals("from archive", File(mContext.filesDir, "probe").readText())
+        assertTrue(mLogs.isOpen)
+        val http = mLogs.getHttpRequestLogDao()
         assertEquals("private-http-header", http.find(id)?.requestHeaders)
         assertEquals("private-http-body", http.chunk(id, false, 0)?.decodeToString())
-        val model = logs.getLLMRequestLogDao()
+        val model = mLogs.getLLMRequestLogDao()
         assertEquals("local response", model.getResponseJsonChunk(7, 1, 32)?.decodeToString())
     }
 
     private fun seedHttpLog(): Long {
-        val dao = logs.getHttpRequestLogDao()
+        val dao = mLogs.getHttpRequestLogDao()
         val id = dao.insert(
             HttpRequestLog(
                 startedAt = 1, method = "POST", url = "https://example.invalid",
                 requestHeaders = "private-http-header",
             )
         )
+        // 请求头和正文分表保存，恢复时需同时验证两处日志的处理结果。
         dao.append(
             HttpLogChunk(
                 id,
@@ -1322,7 +1341,7 @@ class PortableBackupRepositoryTest {
     /** 手动编辑角色卡、删除另一个角色文件后，恢复结果必须以文件内容为准。 */
     @Test
     fun editedAndDeletedCharacterFilesAreHonoured() = runBlocking {
-        val db = primary.openHelper.writableDatabase
+        val db = mPrimary.openHelper.writableDatabase
         val columns = "id, name, avatar, characterTags, description, personality, scenario, " +
             "firstMessages, examplesOfDialogue, postHistoryInstructions"
         db.execSQL("INSERT INTO character($columns) VALUES(5, 'Alice', '', '[]', 'desc', '', '', 'Hello', '', '')")
@@ -1338,18 +1357,19 @@ class PortableBackupRepositoryTest {
                 "userNote, userName, userDescription, worldInfoStateJson, autoSummaryPaused, includeCharacterExamples, userPersonaId) " +
                 "VALUES(16, 6, 1, 2, '', 'Bob chat', '', 'User', '', '{}', 0, 1, 1)"
         )
-        val archive = File(root, "snapshot.zip")
+        val archive = File(mRoot, "snapshot.zip")
         val repository = PortableBackupRepository(
-            context,
-            primary,
-            BackupArchiveRepository(context, primary)
+            mContext,
+            mPrimary,
+            BackupArchiveRepository(mContext, mPrimary)
         )
         repository.exportArchive(Uri.fromFile(archive))
-        val unpacked = File(root, "unpacked").apply { mkdirs() }
-        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val unpacked = File(mRoot, "unpacked").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(mContext, Uri.fromFile(archive), unpacked)
         val cards = File(unpacked, "characters").listFiles().orEmpty()
         val alice = cards.first { it.name.startsWith("Alice-") }
         val bob = cards.first { it.name.startsWith("Bob-") }
+        // 直接修改压缩包中的角色卡，保留其余索引以检验恢复时的取值优先级。
         val card = JSONObject(alice.readText())
         card.getJSONObject("data").put("name", "Alicia")
         card.getJSONObject("data").put("first_mes", "Edited first")
@@ -1360,7 +1380,7 @@ class PortableBackupRepositoryTest {
         val report = BackupReport()
         repository.restoreArchive(Uri.fromFile(archive), report)
         openPrimaryDatabase()
-        primary.openHelper.readableDatabase.query("SELECT id, name, firstMessages FROM character ORDER BY id")
+        mPrimary.openHelper.readableDatabase.query("SELECT id, name, firstMessages FROM character ORDER BY id")
             .use {
                 assertTrue(it.moveToFirst())
                 assertEquals(5L, it.getLong(0))
@@ -1369,7 +1389,7 @@ class PortableBackupRepositoryTest {
                 assertFalse(it.moveToNext())
             }
         assertTrue(report.text().isNotBlank())
-        primary.openHelper.readableDatabase.query(
+        mPrimary.openHelper.readableDatabase.query(
             "SELECT title, includeCharacterExamples FROM chat_sessions ORDER BY id"
         ).use { cursor ->
             assertTrue(cursor.moveToFirst())
@@ -1383,11 +1403,11 @@ class PortableBackupRepositoryTest {
     /** 完整归档应保存独立默认项、三个入口的绑定及两个覆盖列的原始状态。 */
     @Test
     fun personaBindingsAndNullableOverridesSurviveRestore() = runBlocking {
-        val personas = UserPersonaRepository(primary, FileRepository(context, primary))
+        val personas = UserPersonaRepository(mPrimary, FileRepository(mContext, mPrimary))
         val initial = personas.active().id
         val second = personas.create("Mira")
         personas.describe(second, "Archivist")
-        val character = primary.getCharacterDao().insertOrReplace(
+        val character = mPrimary.getCharacterDao().insertOrReplace(
             Character(
                 name = "Guide",
                 avatar = "",
@@ -1405,8 +1425,9 @@ class PortableBackupRepositoryTest {
             title = "original", lorebookEntrySet = "[]", userNote = "", userPersonaId = second,
             userDescription = " {{user}} "
         )
-        val chat = primary.getChatSessionDao().insertOrReplace(session)
-        val alias = primary.getChatSessionDao().insertOrReplace(
+        val chat = mPrimary.getChatSessionDao().insertOrReplace(session)
+        // 用跟随默认人设的会话区分未设置、空描述和显式别名。
+        val alias = mPrimary.getChatSessionDao().insertOrReplace(
             session.copy(
                 title = "alias",
                 userPersonaId = -1L,
@@ -1414,7 +1435,7 @@ class PortableBackupRepositoryTest {
                 userDescription = ""
             )
         )
-        val group = primary.getGroupChatSessionDao().insertOrReplace(
+        val group = mPrimary.getGroupChatSessionDao().insertOrReplace(
             GroupChatSession(
                 title = "Group",
                 createTime = 1,
@@ -1423,7 +1444,7 @@ class PortableBackupRepositoryTest {
                 userName = "Captain"
             )
         )
-        val writer = StoryRepository(primary)
+        val writer = StoryRepository(mPrimary)
         val story = writer.createStoryWithConfiguration(
             "Story",
             emptyList(),
@@ -1432,21 +1453,21 @@ class PortableBackupRepositoryTest {
         )
         val disabled = writer.createStory("Other")
         val backup = PortableBackupRepository(
-            context,
-            primary,
-            BackupArchiveRepository(context, primary)
+            mContext,
+            mPrimary,
+            BackupArchiveRepository(mContext, mPrimary)
         )
-        val uri = Uri.fromFile(File(root, "personas.zip"))
+        val uri = Uri.fromFile(File(mRoot, "personas.zip"))
         backup.exportArchive(uri)
         personas.select(initial)
         personas.describe(second, "changed")
         backup.restoreArchive(uri)
         openPrimaryDatabase()
-        val dao = primary.getUserPersonaDao()
-        val restoredPersonas = UserPersonaRepository(primary, FileRepository(context, primary))
+        val dao = mPrimary.getUserPersonaDao()
+        val restoredPersonas = UserPersonaRepository(mPrimary, FileRepository(mContext, mPrimary))
         assertEquals(second, dao.active().id)
         assertEquals("Archivist", dao.active().description)
-        val chats = primary.getChatSessionDao()
+        val chats = mPrimary.getChatSessionDao()
         val inherited = requireNotNull(chats.getSessionById(chat))
         assertEquals(null, inherited.userName)
         assertEquals(" {{user}} ", inherited.userDescription)
@@ -1460,26 +1481,26 @@ class PortableBackupRepositoryTest {
         assertEquals(dao.active().description, restoredPersonas.resolve(overridden).description)
         assertEquals("  Alias  ", restoredPersonas.resolve(overridden).name)
         val restoredGroup =
-            primary.getGroupChatSessionDao().getAllSessions().single { it.id == group }
+            mPrimary.getGroupChatSessionDao().getAllSessions().single { it.id == group }
         assertEquals(initial, restoredGroup.userPersonaId)
         assertEquals("Captain", restoredGroup.userName)
         assertEquals(null, restoredGroup.userDescription)
-        assertEquals(second, primary.getStoryDao().getStory(story)?.userPersonaId)
-        assertEquals(-1L, primary.getStoryDao().getStory(disabled)?.userPersonaId)
+        assertEquals(second, mPrimary.getStoryDao().getStory(story)?.userPersonaId)
+        assertEquals(-1L, mPrimary.getStoryDao().getStory(disabled)?.userPersonaId)
     }
 
     /** 完整恢复保留同图的独立 UUID，恢复后清空人设头像仍可读取角色头像。 */
     @Test
     fun personaAvatarRestorePreservesIndependentFileReferences() = runBlocking {
-        val files = FileRepository(context, primary)
-        val personas = UserPersonaRepository(primary, files)
+        val files = FileRepository(mContext, mPrimary)
+        val personas = UserPersonaRepository(mPrimary, files)
         val personaId = personas.active().id
         val bytes = "shared avatar".toByteArray()
         val personaAvatar = files.saveFile(bytes, "image/png")
         val characterAvatar = files.saveFile(bytes, "image/png")
         assertNotEquals(personaAvatar, characterAvatar)
         personas.setAvatar(personaId, personaAvatar)
-        val characterId = primary.getCharacterDao().insertOrReplace(
+        val characterId = mPrimary.getCharacterDao().insertOrReplace(
             Character(
                 name = "Guide", avatar = characterAvatar, characterTags = "[]",
                 description = "", personality = "", scenario = "", firstMessages = "",
@@ -1489,27 +1510,27 @@ class PortableBackupRepositoryTest {
 
         // 两处引用在完整归档中保留各自的 UUID，共享的图片字节仅存一份。
         val backup = PortableBackupRepository(
-            context, primary, BackupArchiveRepository(context, primary)
+            mContext, mPrimary, BackupArchiveRepository(mContext, mPrimary)
         )
-        val uri = Uri.fromFile(File(root, "persona-avatars.zip"))
+        val uri = Uri.fromFile(File(mRoot, "persona-avatars.zip"))
         backup.exportArchive(uri)
         backup.restoreArchive(uri)
         openPrimaryDatabase()
-        val restored = FileRepository(context, primary)
-        assertEquals(personaAvatar, primary.getUserPersonaDao().get(personaId).avatarFileUuid)
+        val restored = FileRepository(mContext, mPrimary)
+        assertEquals(personaAvatar, mPrimary.getUserPersonaDao().get(personaId).avatarFileUuid)
         assertEquals(
             characterAvatar,
-            primary.getCharacterDao().getCharacterById(characterId)?.avatar
+            mPrimary.getCharacterDao().getCharacterById(characterId)?.avatar
         )
         val hash = requireNotNull(restored.getFileEntity(personaAvatar)).hash
         assertEquals(hash, restored.getFileEntity(characterAvatar)?.hash)
-        assertEquals(2, primary.getFileDao().countByHash(hash))
+        assertEquals(2, mPrimary.getFileDao().countByHash(hash))
 
         // 使用恢复后的仓库清空头像，角色索引及原图均应保留。
-        UserPersonaRepository(primary, restored).setAvatar(personaId, null)
-        assertNull(primary.getUserPersonaDao().get(personaId).avatarFileUuid)
+        UserPersonaRepository(mPrimary, restored).setAvatar(personaId, null)
+        assertNull(mPrimary.getUserPersonaDao().get(personaId).avatarFileUuid)
         assertNull(restored.getFileEntity(personaAvatar))
-        assertEquals(1, primary.getFileDao().countByHash(hash))
+        assertEquals(1, mPrimary.getFileDao().countByHash(hash))
         assertArrayEquals(bytes, requireNotNull(restored.getFile(characterAvatar)).readBytes())
     }
 
@@ -1517,19 +1538,19 @@ class PortableBackupRepositoryTest {
     @Test
     fun shutdownFailuresRequireRestartForBothArchiveFormats() = runBlocking {
         // 同一份隔离主库分别导出可编辑归档和旧 SQLite 快照。
-        val portable = File(root, "portable.zip")
-        PortableBackupRepository(context, primary, BackupArchiveRepository(context, primary))
+        val portable = File(mRoot, "portable.zip")
+        PortableBackupRepository(mContext, mPrimary, BackupArchiveRepository(mContext, mPrimary))
             .exportArchive(Uri.fromFile(portable))
-        primary.close()
-        val directory = File(root, "legacy")
+        mPrimary.close()
+        val directory = File(mRoot, "legacy")
         val snapshot = File(directory, "database/primary.sqlite")
-        context.getDatabasePath("primary.sqlite").copyTo(snapshot)
+        mContext.getDatabasePath("primary.sqlite").copyTo(snapshot)
         File(directory, "manifest.json").writeText(
             JSONObject()
                 .put("format", "rpclient-backup").put("version", 1)
                 .put("databaseSha256", BackupArchiveFiles.sha256(snapshot)).toString()
         )
-        val legacy = File(root, "legacy.zip")
+        val legacy = File(mRoot, "legacy.zip")
         zipDirectory(directory, legacy)
 
         // 每轮都重建 Room 和后台管理器，避免上一轮停机状态干扰测试。
@@ -1539,7 +1560,7 @@ class PortableBackupRepositoryTest {
                 try {
                     verifyShutdownFailure(archive, stage, legacy = archive == legacy)
                 } finally {
-                    primary.close()
+                    mPrimary.close()
                 }
             }
         }
@@ -1553,14 +1574,14 @@ class PortableBackupRepositoryTest {
         stage: RestoreFailure,
         legacy: Boolean
     ) {
-        primary.openHelper.writableDatabase
+        mPrimary.openHelper.writableDatabase
         val failure = IOException("Restore fixture")
         var calls = 0
         val application = koinApplication {
-            androidContext(context)
+            androidContext(mContext)
             modules(createAppModules(), module {
-                single<AppDatabase> { primary }
-                single<RequestLogDatabase> { logs }
+                single<AppDatabase> { mPrimary }
+                single<RequestLogDatabase> { mLogs }
                 single {
                     AgentDataLifecycle({
                         // 生命周期只在进入停机和完成清理时分别取一次管理器。
@@ -1569,7 +1590,7 @@ class PortableBackupRepositoryTest {
                         if (stage == RestoreFailure.Replace) {
                             // 仅删除本测试刚校验的暂存文件，让替换器在关库前的预检失败。
                             val prefix = if (legacy) "backup-restore-" else "portable-restore-"
-                            val directory = context.cacheDir.listFiles().orEmpty()
+                            val directory = mContext.cacheDir.listFiles().orEmpty()
                                 .single { it.name.startsWith(prefix) }
                             val path = if (legacy) "database/primary.sqlite" else "primary.sqlite"
                             check(File(directory, path).delete())
@@ -1597,7 +1618,7 @@ class PortableBackupRepositoryTest {
                         .contains("File read or write failed")
                 )
             }
-            assertEquals(stage != RestoreFailure.After, primary.isOpen)
+            assertEquals(stage != RestoreFailure.After, mPrimary.isOpen)
         } finally {
             application.koin.get<AgentApplicationScope>().scope.cancel()
             application.koin.get<WorldBookVectorDatabase>().close()
@@ -1616,29 +1637,29 @@ class PortableBackupRepositoryTest {
     /** 替换中途失败时，回滚快照必须包含关闭前仍位于 WAL 的已提交数据。 */
     @Test
     fun rollbackPreservesCommittedWalRows() = runBlocking {
-        val database = primary.openHelper.writableDatabase
+        val database = mPrimary.openHelper.writableDatabase
         database.execSQL("CREATE TABLE backup_probe(value TEXT)")
         database.execSQL("INSERT INTO backup_probe VALUES('committed before close')")
-        val staged = File(root, "staged.sqlite").apply { writeText("replacement") }
-        val other = File(root, "other").apply { writeText("other replacement") }
-        val blocker = File(root, "blocked-parent").apply { writeText("not a directory") }
+        val staged = File(mRoot, "staged.sqlite").apply { writeText("replacement") }
+        val other = File(mRoot, "other").apply { writeText("other replacement") }
+        val blocker = File(mRoot, "blocked-parent").apply { writeText("not a directory") }
         // 先替换数据库，再通过不可写入的第二个目标确定性触发回滚。
         val result = runCatching {
             BackupDataReplacer.replace(
-                rollback = File(root, "rollback"),
+                rollback = File(mRoot, "rollback"),
                 replacements = listOf(
                     BackupReplacement(
                         source = staged,
-                        target = context.getDatabasePath("primary.sqlite"),
+                        target = mContext.getDatabasePath("primary.sqlite"),
                         isDatabase = true,
                     ),
                     BackupReplacement(other, File(blocker, "child")),
                 ),
-            ) { primary.close() }
+            ) { mPrimary.close() }
         }
         assertTrue(result.exceptionOrNull() is BackupRestoreException)
         openPrimaryDatabase()
-        primary.openHelper.readableDatabase.query("SELECT value FROM backup_probe").use { cursor ->
+        mPrimary.openHelper.readableDatabase.query("SELECT value FROM backup_probe").use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals("committed before close", cursor.getString(0))
         }
@@ -1649,25 +1670,26 @@ class PortableBackupRepositoryTest {
         path: String,
         transform: (String) -> String
     ) {
-        val archive = File(root, "snapshot.zip")
+        val archive = File(mRoot, "snapshot.zip")
         val repository = PortableBackupRepository(
-            mContext = context,
-            mDatabase = primary,
+            mContext = mContext,
+            mDatabase = mPrimary,
             mLegacyRepository = BackupArchiveRepository(
-                mContext = context,
-                mDatabase = primary,
+                mContext = mContext,
+                mDatabase = mPrimary,
             ),
         )
-        primary.openHelper.writableDatabase.execSQL("CREATE TABLE backup_probe(value TEXT)")
-        primary.openHelper.writableDatabase.execSQL("INSERT INTO backup_probe VALUES('unchanged')")
+        mPrimary.openHelper.writableDatabase.execSQL("CREATE TABLE backup_probe(value TEXT)")
+        mPrimary.openHelper.writableDatabase.execSQL("INSERT INTO backup_probe VALUES('unchanged')")
         repository.exportArchive(Uri.fromFile(archive))
-        val unpacked = File(root, "unpacked").apply { mkdirs() }
-        BackupArchiveFiles.extractArchive(context, Uri.fromFile(archive), unpacked)
+        val unpacked = File(mRoot, "unpacked").apply { mkdirs() }
+        BackupArchiveFiles.extractArchive(mContext, Uri.fromFile(archive), unpacked)
+        // 只替换目标文件，确保恢复失败来自待验证的归档内容。
         val changed = File(unpacked, path)
         changed.writeText(transform(changed.readText()))
         zipDirectory(unpacked, archive)
         assertTrue(runCatching { repository.restoreArchive(Uri.fromFile(archive)) }.isFailure)
-        primary.openHelper.readableDatabase.query("SELECT value FROM backup_probe").use { cursor ->
+        mPrimary.openHelper.readableDatabase.query("SELECT value FROM backup_probe").use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals("unchanged", cursor.getString(0))
         }
@@ -1675,10 +1697,10 @@ class PortableBackupRepositoryTest {
 
     private fun openPrimaryDatabase() {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
-        primary = Room.databaseBuilder(
+        mPrimary = Room.databaseBuilder(
             base,
             AppDatabase::class.java,
-            context.getDatabasePath("primary.sqlite").path
+            mContext.getDatabasePath("primary.sqlite").path
         ).withTestPersonas()
             .addCallback(SearchDatabaseCallback)
             .build()

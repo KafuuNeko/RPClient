@@ -43,7 +43,7 @@ import org.koin.core.context.GlobalContext
 class McpSettingsFlowTest {
     @get:Rule
     val rule = createAndroidComposeRule<McpSettingsActivity>()
-    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val mContext = InstrumentationRegistry.getInstrumentation().targetContext
 
     /** 地址栏的临时查询串在重建后丢失，仍可选择保留或明确清除已保存的参数。 */
     @Test
@@ -72,13 +72,14 @@ class McpSettingsFlowTest {
                 rule.onAllNodes(hasSetTextAction())[1].performTextReplacement("$url?tools=draft")
                 rule.waitUntil(8000) { editor()?.hasDraftQuery == true }
                 rule.activityRule.scenario.recreate()
-                waitFor(context.getString(R.string.mcp_query_keep))
+                waitFor(mContext.getString(R.string.mcp_query_keep))
                 if (clear) {
-                    rule.onNodeWithText(context.getString(R.string.credential_clear)).performClick()
+                    rule.onNodeWithText(mContext.getString(R.string.credential_clear))
+                        .performClick()
                     rule.waitUntil(8000) { editor()?.queryMode == McpSecretEditMode.Clear }
                     assertEquals(false, editor()?.hasDraftQuery)
                 }
-                rule.onNodeWithText(context.getString(R.string.save)).performClick()
+                rule.onNodeWithText(mContext.getString(R.string.save)).performClick()
                 rule.waitUntil(8000) { state()?.page == McpSettingsPageState.ServerList && state()?.busy == false }
                 assertEquals(!clear, runBlocking { repo.editorMeta(id)?.hasExistingQuery })
             }
@@ -122,7 +123,7 @@ class McpSettingsFlowTest {
             )
         }.use { endpoint ->
             val name = "MCP fixture ${System.nanoTime()}"
-            rule.onNodeWithContentDescription(context.getString(R.string.mcp_add_server))
+            rule.onNodeWithContentDescription(mContext.getString(R.string.mcp_add_server))
                 .performClick()
             rule.waitUntil(5000) {
                 rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size >= 3
@@ -131,15 +132,15 @@ class McpSettingsFlowTest {
             fields[0].performTextInput(name)
             val url = endpoint.url.replace("tool.fixture", "127.0.0.1")
             fields[1].performTextInput("${url}?tools=lookup&token=fixture-token")
-            rule.onNodeWithText(context.getString(R.string.save)).performClick()
+            rule.onNodeWithText(mContext.getString(R.string.save)).performClick()
 
             // 保存不会隐式联网，只有用户点击刷新后才会出现协商版本与工具统计。
             waitFor(name)
             assertEquals(0, endpoint.requests.size)
-            rule.onNodeWithText(context.getString(R.string.content_search_refresh)).performClick()
+            rule.onNodeWithText(mContext.getString(R.string.content_search_refresh)).performClick()
             waitFor("2026-07-28")
-            waitFor(context.getString(R.string.mcp_tools_count, 1))
-            waitFor(context.getString(R.string.mcp_incompatible_count, 2))
+            waitFor(mContext.getString(R.string.mcp_tools_count, 1))
+            waitFor(mContext.getString(R.string.mcp_incompatible_count, 2))
             assertEquals(2, endpoint.requests.size)
             rule.onNode(isToggleable()).performClick()
             rule.waitUntil(5000) {
@@ -148,26 +149,26 @@ class McpSettingsFlowTest {
 
             // 已启用服务刷新后工具定义变更时，列表与详情应提示待核准并支持原地核准。
             toolDescription = "Updated lookup contract"
-            rule.onNodeWithText(context.getString(R.string.content_search_refresh)).performClick()
-            waitFor(context.getString(R.string.mcp_pending_review_count, 1))
+            rule.onNodeWithText(mContext.getString(R.string.content_search_refresh)).performClick()
+            waitFor(mContext.getString(R.string.mcp_pending_review_count, 1))
             rule.onNodeWithText(name).performClick()
-            waitFor(context.getString(R.string.mcp_approve_current_definitions))
+            waitFor(mContext.getString(R.string.mcp_approve_current_definitions))
             // 握手未声明工具能力时仍可获取目录，概览不能同时把已连接的服务标成未连接。
             val detailList = rule.onNode(hasScrollToIndexAction())
-            detailList.performScrollToNode(hasText(context.getString(R.string.mcp_capabilities)))
-            rule.onNodeWithText(context.getString(R.string.mcp_status_not_connected))
+            detailList.performScrollToNode(hasText(mContext.getString(R.string.mcp_capabilities)))
+            rule.onNodeWithText(mContext.getString(R.string.mcp_status_not_connected))
                 .assertDoesNotExist()
             detailList.performScrollToIndex(0)
-            rule.onNodeWithText(context.getString(R.string.mcp_view_tools)).performClick()
-            waitFor(context.getString(R.string.mcp_tool_pending_review))
-            rule.onNodeWithText(context.getString(R.string.mcp_approve_current_definitions))
+            rule.onNodeWithText(mContext.getString(R.string.mcp_view_tools)).performClick()
+            waitFor(mContext.getString(R.string.mcp_tool_pending_review))
+            rule.onNodeWithText(mContext.getString(R.string.mcp_approve_current_definitions))
                 .performClick()
-            waitFor(context.getString(R.string.mcp_tool_compatible))
-            rule.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
+            waitFor(mContext.getString(R.string.mcp_tool_compatible))
+            rule.onNodeWithContentDescription(mContext.getString(R.string.back)).performClick()
             waitFor(name)
 
-            rule.onNodeWithContentDescription(context.getString(R.string.delete)).performClick()
-            rule.onAllNodesWithText(context.getString(R.string.delete)).onLast().performClick()
+            rule.onNodeWithContentDescription(mContext.getString(R.string.delete)).performClick()
+            rule.onAllNodesWithText(mContext.getString(R.string.delete)).onLast().performClick()
             rule.waitUntil(5000) {
                 rule.onAllNodesWithText(name).fetchSemanticsNodes().isEmpty()
             }

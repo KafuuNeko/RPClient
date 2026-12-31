@@ -38,10 +38,9 @@ import me.kafuuneko.rpclient.libs.security.CheckpointCipher
 /** 运行或策略已变化时拒绝提交，异常不包含会话正文和工具参数。 */
 class AgentAuthorizationException : IllegalStateException("Agent execution is no longer authorized")
 
-/** 调用是否首次取得执行权，已有调用只能回放结果或报告未决。 */
+/** 调用记录及本次授权的执行上下文与策略。执行器根据记录状态决定派发或回放。 */
 data class ToolInvocationClaim(
     val invocation: ToolInvocation,
-    val isNew: Boolean,
     val context: ToolExecutionContext,
     val policy: AgentPolicy
 )
@@ -373,12 +372,12 @@ class AgentRunRepository(
         }
 
     /**
-     * 原子取得客户端调用的执行权，返回已有记录时绝不再次执行处理器。
+     * 原子登记新调用或复核已有调用的身份。用户确认后，原记录恢复为待派发状态，可以继续执行。
      *
      * @param invocation 已绑定定义、参数指纹与客户端序号的调用记录。
      * @param token 绑定会话与运行版本的执行令牌。
      * @param definition 派发前需要复核的工具契约。
-     * @return 此次调用的派发或复用决定。
+     * @return 当前调用记录及复核授权后的执行上下文与策略。
      */
     suspend fun claimInvocation(
         token: AgentExecutionToken,
@@ -400,10 +399,10 @@ class AgentRunRepository(
                     previous.toolId == invocation.toolId && previous.contractVersion == invocation.contractVersion &&
                     previous.definitionDigest == invocation.definitionDigest && previous.argumentsDigest == invocation.argumentsDigest
             ) { "Tool invocation identity mismatch" }
-            return@withTransaction ToolInvocationClaim(previous, false, context, policy)
+            return@withTransaction ToolInvocationClaim(previous, context, policy)
         }
         check(run.state != AgentRunState.WaitingForUser) { "Agent run is awaiting user" }
-        // 已有调用的回放不额外计数；全新调用在派发前消耗额度。
+        // 仅新调用消耗额度，确认续跑与回放沿用原计数。
         if (run.toolCalls >= policy.maxToolCalls) throw ToolPreparationException(ToolErrorCode.TOOL_CALL_LIMIT)
         mDao.insertInvocation(invocation)
         mDao.updateRun(
@@ -412,7 +411,7 @@ class AgentRunRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
-        ToolInvocationClaim(invocation, true, context, policy)
+        ToolInvocationClaim(invocation, context, policy)
     }
 
     /**
@@ -1093,6 +1092,14 @@ class AgentRunRepository(
     private fun fingerprint(conversation: ConversationRef) =
         mDatabase.openHelper.writableDatabase.historyFingerprint(conversation)
 
+    /**
+     * 复核运行与会话的授权版本、等待期限及发言身份，阻止过期任务继续执行。
+     *
+     * @param token 运行启动时绑定的会话、授权版本和历史指纹。
+     * @param verifyHistory 是否额外读取当前会话历史指纹，与令牌中的指纹比对。
+     * @return 仍持有当前会话执行资格的运行记录。
+     * @throws AgentAuthorizationException 运行已结束、等待已过期或授权条件已变化。
+     */
     private suspend fun checkAuthorized(
         token: AgentExecutionToken,
         verifyHistory: Boolean = false

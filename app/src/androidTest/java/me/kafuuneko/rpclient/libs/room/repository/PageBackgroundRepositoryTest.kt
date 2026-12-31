@@ -36,45 +36,45 @@ import java.util.UUID
 /** 在隔离文件目录和真实 Room 中验证背景引用的提交、去重与回滚。 */
 @RunWith(AndroidJUnit4::class)
 class PageBackgroundRepositoryTest {
-    private lateinit var database: AppDatabase
-    private lateinit var directory: File
-    private lateinit var files: FileRepository
-    private lateinit var backgrounds: PageBackgroundRepository
+    private lateinit var mDatabase: AppDatabase
+    private lateinit var mDirectory: File
+    private lateinit var mFiles: FileRepository
+    private lateinit var mBackgrounds: PageBackgroundRepository
 
     /** 测试仅使用临时目录，不接触应用的已保存背景。 */
     @Before
     fun setUp() {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
-        directory = File(base.cacheDir, "background-test-${UUID.randomUUID()}").apply { mkdirs() }
+        mDirectory = File(base.cacheDir, "background-test-${UUID.randomUUID()}").apply { mkdirs() }
         val context = object : ContextWrapper(base) {
             override fun getDir(name: String, mode: Int): File =
-                File(directory, name).apply { mkdirs() }
+                File(mDirectory, name).apply { mkdirs() }
         }
-        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
-        files = FileRepository(context, database)
-        backgrounds = PageBackgroundRepository(database, files)
+        mDatabase = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        mFiles = FileRepository(context, mDatabase)
+        mBackgrounds = PageBackgroundRepository(mDatabase, mFiles)
     }
 
     /** 关闭独立数据库并移除本测试文件。 */
     @After
     fun tearDown() {
-        database.close()
-        directory.deleteRecursively()
+        mDatabase.close()
+        mDirectory.deleteRecursively()
     }
 
     /** 两页使用同图时共享物理字节，但删除一页不能使另一页失效。 */
     @Test
     fun independentOwnersShareHashWithoutSharingDeletion() = runBlocking {
         val first =
-            files.prepareStream("chat", ByteArrayInputStream("image".toByteArray()), "image/png")
+            mFiles.prepareStream("chat", ByteArrayInputStream("image".toByteArray()), "image/png")
         val second =
-            files.prepareStream("group", ByteArrayInputStream("image".toByteArray()), "image/png")
+            mFiles.prepareStream("group", ByteArrayInputStream("image".toByteArray()), "image/png")
         assertEquals(first.file.hash, second.file.hash)
         assertNotEquals(first.file.uuid, second.file.uuid)
-        backgrounds.save(PageBackground(BackgroundPage.Chat), first)
-        backgrounds.save(PageBackground(BackgroundPage.Group), second)
+        mBackgrounds.save(PageBackground(BackgroundPage.Chat), first)
+        mBackgrounds.save(PageBackground(BackgroundPage.Group), second)
         // 恢复其中一页默认，只释放该页索引，共享物理文件仍能读取。
-        backgrounds.save(
+        mBackgrounds.save(
             value = PageBackground(
                 page = BackgroundPage.Chat,
                 topBarOpacity = 0.1f,
@@ -83,40 +83,41 @@ class PageBackgroundRepositoryTest {
             ),
             prepared = null,
         )
-        val withoutImage = backgrounds.observe(BackgroundPage.Chat).first()
+        val withoutImage = mBackgrounds.observe(BackgroundPage.Chat).first()
         assertNull(withoutImage.fileUuid)
         assertEquals(0.1f, withoutImage.topBarOpacity)
         assertEquals(0.4f, withoutImage.bottomBarOpacity)
         assertEquals(0.7f, withoutImage.bubbleOpacity)
-        assertNull(files.getFileEntity(first.file.uuid))
-        assertEquals(second.file.uuid, backgrounds.observe(BackgroundPage.Group).first().fileUuid)
-        files.withFileLease(second.file.uuid) { file -> assertEquals("image", file.readText()) }
-        backgrounds.save(value = PageBackground(BackgroundPage.Group), prepared = null)
+        assertNull(mFiles.getFileEntity(first.file.uuid))
+        assertEquals(second.file.uuid, mBackgrounds.observe(BackgroundPage.Group).first().fileUuid)
+        mFiles.withFileLease(second.file.uuid) { file -> assertEquals("image", file.readText()) }
+        mBackgrounds.save(value = PageBackground(BackgroundPage.Group), prepared = null)
         assertTrue(
-            File(directory, "repository").listFiles().orEmpty()
+            File(mDirectory, "repository").listFiles().orEmpty()
                 .none { fileValue -> fileValue.name == first.file.hash })
     }
 
     /** 未持有当前页索引的旧草稿不能覆盖配置，也不能删除其他页资源。 */
     @Test
     fun rejectedReferenceLeavesPreviousBackgroundIntact() = runBlocking {
-        val prepared = files.prepareStream(
+        val prepared = mFiles.prepareStream(
             "story",
             ByteArrayInputStream("original".toByteArray()),
             "image/png"
         )
-        backgrounds.save(PageBackground(page = BackgroundPage.Story, blur = 73), prepared)
+        mBackgrounds.save(PageBackground(page = BackgroundPage.Story, blur = 73), prepared)
         val failure = runCatching {
-            backgrounds.save(
+            mBackgrounds.save(
                 value = PageBackground(page = BackgroundPage.Story, fileUuid = "stale", blur = 0),
                 prepared = null,
             )
         }.exceptionOrNull()
         assertNotNull(failure)
-        val restored = backgrounds.observe(BackgroundPage.Story).first()
+        // 失效引用不能覆盖已有背景参数，也不能触发原图回收。
+        val restored = mBackgrounds.observe(BackgroundPage.Story).first()
         assertEquals(73, restored.blur)
         assertEquals(prepared.file.uuid, restored.fileUuid)
-        files.withFileLease(prepared.file.uuid) { file ->
+        mFiles.withFileLease(prepared.file.uuid) { file ->
             assertEquals(
                 "original",
                 file.readText()
@@ -128,11 +129,11 @@ class PageBackgroundRepositoryTest {
     @Test
     fun replacementCommitsParametersAndReleasesOldIndex() = runBlocking {
         val first =
-            files.prepareStream("draft", ByteArrayInputStream("old".toByteArray()), "image/png")
+            mFiles.prepareStream("draft", ByteArrayInputStream("old".toByteArray()), "image/png")
         val next =
-            files.prepareStream("draft", ByteArrayInputStream("new".toByteArray()), "image/png")
-        backgrounds.save(PageBackground(BackgroundPage.Chat), first)
-        backgrounds.save(
+            mFiles.prepareStream("draft", ByteArrayInputStream("new".toByteArray()), "image/png")
+        mBackgrounds.save(PageBackground(BackgroundPage.Chat), first)
+        mBackgrounds.save(
             value = PageBackground(
                 page = BackgroundPage.Chat,
                 blur = 100,
@@ -144,15 +145,16 @@ class PageBackgroundRepositoryTest {
             ),
             prepared = next,
         )
-        assertNull(files.getFileEntity(first.file.uuid))
-        val settings = backgrounds.observe(BackgroundPage.Chat).first()
+        // 替换提交后旧索引应已释放，新图与显示参数应同时可读。
+        assertNull(mFiles.getFileEntity(first.file.uuid))
+        val settings = mBackgrounds.observe(BackgroundPage.Chat).first()
         assertEquals(100, settings.blur)
         assertEquals(0.2f, settings.focalX)
         assertEquals(20, settings.topBarBlur)
         assertEquals(40, settings.bottomBarBlur)
         assertEquals(60, settings.bubbleBlur)
         assertEquals(80, settings.contentBlur)
-        files.withFileLease(next.file.uuid) { file -> assertEquals("new", file.readText()) }
+        mFiles.withFileLease(next.file.uuid) { file -> assertEquals("new", file.readText()) }
     }
 
     /** 栏位模糊在不透明时不读取源图，启用后只模糊指定栏位并保持全局底图清晰。 */
@@ -160,9 +162,9 @@ class PageBackgroundRepositoryTest {
     fun surfaceBlurSkipsOpaqueLayersAndKeepsBaseImageUnchanged() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val context = object : ContextWrapper(base) {
-            override fun getCacheDir(): File = File(directory, "cache").apply { mkdirs() }
+            override fun getCacheDir(): File = File(mDirectory, "cache").apply { mkdirs() }
         }
-        val runtime = BackgroundImageRuntime(context, files)
+        val runtime = BackgroundImageRuntime(context, mFiles)
         val settings = PageBackground(
             page = BackgroundPage.Chat,
             fileUuid = "not-read-while-opaque",
@@ -182,7 +184,7 @@ class PageBackgroundRepositoryTest {
             byteArrayOutputStream.toByteArray()
         }
         source.recycle()
-        val prepared = files.prepareStream("blur-test", ByteArrayInputStream(bytes), "image/png")
+        val prepared = mFiles.prepareStream("blur-test", ByteArrayInputStream(bytes), "image/png")
         try {
             val active = settings.copy(fileUuid = prepared.file.uuid, bubbleOpacity = 0.5f)
             val clear = requireNotNull(
@@ -207,7 +209,7 @@ class PageBackgroundRepositoryTest {
                 ).isEmpty(),
             )
         } finally {
-            files.releasePrepared(prepared)
+            mFiles.releasePrepared(prepared)
         }
     }
 
@@ -216,11 +218,11 @@ class PageBackgroundRepositoryTest {
     fun cropPreviewAndBackgroundImportUseTheSameOrientedSelection() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val context = object : ContextWrapper(base) {
-            override fun getCacheDir(): File = File(directory, "crop-cache").apply { mkdirs() }
+            override fun getCacheDir(): File = File(mDirectory, "crop-cache").apply { mkdirs() }
         }
-        val runtime = BackgroundImageRuntime(context, files)
+        val runtime = BackgroundImageRuntime(context, mFiles)
         val source = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888)
-        val sourceFile = File(directory, "crop-source.png")
+        val sourceFile = File(mDirectory, "crop-source.png")
         // 左右两种颜色可同时校验旋转方向和矩形宽高，避免只验证文件是否存在。
         for (y in 0 until source.height) {
             for (x in 0 until source.width) source.setPixel(
@@ -261,20 +263,20 @@ class PageBackgroundRepositoryTest {
             assertEquals(Color.RED, output.getPixel(10, 10))
             assertEquals(Color.BLUE, output.getPixel(10, 60))
         } finally {
-            files.releasePrepared(prepared)
+            mFiles.releasePrepared(prepared)
         }
     }
 
     /** 图片继承不复制索引；显式开关控制图片回退与全部参数，关闭时全零参数也保持独立。 */
     @Test
     fun generalInheritancePreservesIndependentImagesAndRawSettings() = runBlocking {
-        val commonImage = files.prepareStream(
+        val commonImage = mFiles.prepareStream(
             "general",
             ByteArrayInputStream("common".toByteArray()),
             "image/png"
         )
         val ownImage =
-            files.prepareStream("own", ByteArrayInputStream("own".toByteArray()), "image/png")
+            mFiles.prepareStream("own", ByteArrayInputStream("own".toByteArray()), "image/png")
         val common = PageBackground(
             page = BackgroundPage.General,
             opacity = 0.4f,
@@ -284,18 +286,18 @@ class PageBackgroundRepositoryTest {
             topBarBlur = 20,
             bottomBarBlur = 40,
         )
-        backgrounds.save(common, commonImage)
+        mBackgrounds.save(common, commonImage)
         // 缺省页读取同一套区域值，但持久化原始配置仍为空，不能生成跨页文件引用。
         for (page in listOf(BackgroundPage.Chat, BackgroundPage.Group, BackgroundPage.Story)) {
-            val inherited = backgrounds.observeEffective(page).first()
+            val inherited = mBackgrounds.observeEffective(page).first()
             assertEquals(commonImage.file.uuid, inherited.fileUuid)
             assertEquals(0.4f, inherited.bubbleOpacity)
             assertEquals(0.4f, inherited.opacity)
             assertEquals(60, inherited.bubbleBlur)
             assertEquals(60, inherited.contentBlur)
-            assertNull(backgrounds.observe(page).first().fileUuid)
+            assertNull(mBackgrounds.observe(page).first().fileUuid)
         }
-        backgrounds.save(
+        mBackgrounds.save(
             PageBackground(
                 page = BackgroundPage.Chat,
                 blur = 17,
@@ -303,80 +305,80 @@ class PageBackgroundRepositoryTest {
                 focalX = 0.2f
             ), ownImage
         )
-        val inheritedWithOwnImage = backgrounds.observeEffective(BackgroundPage.Chat).first()
+        val inheritedWithOwnImage = mBackgrounds.observeEffective(BackgroundPage.Chat).first()
         assertEquals(ownImage.file.uuid, inheritedWithOwnImage.fileUuid)
         assertEquals(common.blur, inheritedWithOwnImage.blur)
         assertEquals(common.scrim, inheritedWithOwnImage.scrim)
         assertEquals(common.focalX, inheritedWithOwnImage.focalX)
         assertEquals(20, inheritedWithOwnImage.topBarBlur)
         // 关闭跟随时保留独立参数，即使区域值全零也不隐式重新跟随。
-        val raw = backgrounds.observe(BackgroundPage.Chat).first()
-        backgrounds.save(value = raw.copy(followGeneral = false), prepared = null)
-        val independent = backgrounds.observeEffective(BackgroundPage.Chat).first()
+        val raw = mBackgrounds.observe(BackgroundPage.Chat).first()
+        mBackgrounds.save(value = raw.copy(followGeneral = false), prepared = null)
+        val independent = mBackgrounds.observeEffective(BackgroundPage.Chat).first()
         assertEquals(1f, independent.bubbleOpacity)
         assertEquals(17, independent.blur)
         assertEquals(0.2f, independent.focalX)
         assertEquals(
             false,
-            PageBackgroundRepository(database, files).observe(BackgroundPage.Chat)
+            PageBackgroundRepository(mDatabase, mFiles).observe(BackgroundPage.Chat)
                 .first().followGeneral,
         )
-        backgrounds.save(value = raw, prepared = null)
-        val commonRaw = backgrounds.observe(BackgroundPage.General).first()
-        backgrounds.save(value = commonRaw.copy(opacity = 0.7f), prepared = null)
-        assertEquals(0.7f, backgrounds.observeEffective(BackgroundPage.Chat).first().bubbleOpacity)
-        assertEquals(1f, backgrounds.observe(BackgroundPage.Chat).first().bubbleOpacity)
+        mBackgrounds.save(value = raw, prepared = null)
+        val commonRaw = mBackgrounds.observe(BackgroundPage.General).first()
+        mBackgrounds.save(value = commonRaw.copy(opacity = 0.7f), prepared = null)
+        assertEquals(0.7f, mBackgrounds.observeEffective(BackgroundPage.Chat).first().bubbleOpacity)
+        assertEquals(1f, mBackgrounds.observe(BackgroundPage.Chat).first().bubbleOpacity)
         // 删除通用图片不会影响独立图片的生命周期，也不会留下继承者的悬挂索引。
-        backgrounds.save(value = commonRaw.copy(fileUuid = null), prepared = null)
-        assertNull(backgrounds.observeEffective(BackgroundPage.Group).first().fileUuid)
-        assertNull(files.getFileEntity(commonImage.file.uuid))
-        files.withFileLease(ownImage.file.uuid) { file -> assertEquals("own", file.readText()) }
+        mBackgrounds.save(value = commonRaw.copy(fileUuid = null), prepared = null)
+        assertNull(mBackgrounds.observeEffective(BackgroundPage.Group).first().fileUuid)
+        assertNull(mFiles.getFileEntity(commonImage.file.uuid))
+        mFiles.withFileLease(ownImage.file.uuid) { file -> assertEquals("own", file.readText()) }
     }
 
     /** 三类页面关闭跟随后清图均保持无图，重新开启后恢复继承且不占用通用图片索引。 */
     @Test
     fun clearingIndependentImagesDoesNotFallBackToGeneral() = runBlocking {
         // 通用图片始终保留，确保清图后没有借用它或误删它。
-        val common = files.prepareStream(
+        val common = mFiles.prepareStream(
             ownerId = "general",
             input = ByteArrayInputStream("common".toByteArray()),
             mimeType = "image/png",
         )
-        backgrounds.save(
+        mBackgrounds.save(
             value = PageBackground(page = BackgroundPage.General, blur = 60),
             prepared = common,
         )
         for (page in listOf(BackgroundPage.Chat, BackgroundPage.Group, BackgroundPage.Story)) {
-            val own = files.prepareStream(
+            val own = mFiles.prepareStream(
                 ownerId = page.key,
                 input = ByteArrayInputStream("own".toByteArray()),
                 mimeType = "image/png",
             )
-            backgrounds.save(
+            mBackgrounds.save(
                 value = PageBackground(page = page, blur = 17, followGeneral = false),
                 prepared = own,
             )
-            assertEquals(own.file.uuid, backgrounds.observeEffective(page).first().fileUuid)
+            assertEquals(own.file.uuid, mBackgrounds.observeEffective(page).first().fileUuid)
 
             // 清图后仍使用独立参数，重新创建仓库也不能恢复通用图片。
-            val raw = backgrounds.observe(page).first()
-            backgrounds.save(value = raw.copy(fileUuid = null), prepared = null)
-            val cleared = PageBackgroundRepository(database, files).observeEffective(page).first()
+            val raw = mBackgrounds.observe(page).first()
+            mBackgrounds.save(value = raw.copy(fileUuid = null), prepared = null)
+            val cleared = PageBackgroundRepository(mDatabase, mFiles).observeEffective(page).first()
             assertNull(cleared.fileUuid)
             assertEquals(17, cleared.blur)
-            assertNull(files.getFileEntity(own.file.uuid))
+            assertNull(mFiles.getFileEntity(own.file.uuid))
 
             // 重新开启跟随只恢复显示继承，不向独立配置写入通用图片引用。
-            backgrounds.save(
+            mBackgrounds.save(
                 value = raw.copy(fileUuid = null, followGeneral = true),
                 prepared = null,
             )
-            val inherited = backgrounds.observeEffective(page).first()
+            val inherited = mBackgrounds.observeEffective(page).first()
             assertEquals(common.file.uuid, inherited.fileUuid)
             assertEquals(60, inherited.blur)
-            assertNull(backgrounds.observe(page).first().fileUuid)
+            assertNull(mBackgrounds.observe(page).first().fileUuid)
         }
-        files.withFileLease(common.file.uuid) { file -> assertEquals("common", file.readText()) }
+        mFiles.withFileLease(common.file.uuid) { file -> assertEquals("common", file.readText()) }
     }
 
     /** 角色图片独占索引，角色背景开关与通用继承开关分别控制图片来源。 */
@@ -384,30 +386,30 @@ class PageBackgroundRepositoryTest {
     fun characterBackgroundPriorityAndDeletionPreserveSharedFiles() = runBlocking {
         val gson = Gson()
         val characters = CharacterRepository(
-            mAppDatabase = database,
-            mMemory = MemoryRepository(database),
+            mAppDatabase = mDatabase,
+            mMemory = MemoryRepository(mDatabase),
             mGson = gson,
             mRegexCodec = RegexScriptCodec(gson),
             mImages = MessageImageRepository(
-                mDatabase = database,
-                mFiles = files,
+                mDatabase = mDatabase,
+                mFiles = mFiles,
             ),
         )
         val character = CharacterCardMapper(gson).parseCharacter("""{"name":"Lyra"}""").character
-        val common = files.prepareStream(
+        val common = mFiles.prepareStream(
             "general",
             ByteArrayInputStream("shared".toByteArray()),
             "image/png"
         )
-        val portrait = files.prepareStream(
+        val portrait = mFiles.prepareStream(
             "character",
             ByteArrayInputStream("shared".toByteArray()),
             "image/png"
         )
         val chat =
-            files.prepareStream("chat", ByteArrayInputStream("chat".toByteArray()), "image/png")
-        backgrounds.save(PageBackground(page = BackgroundPage.General, opacity = 0.3f), common)
-        backgrounds.save(
+            mFiles.prepareStream("chat", ByteArrayInputStream("chat".toByteArray()), "image/png")
+        mBackgrounds.save(PageBackground(page = BackgroundPage.General, opacity = 0.3f), common)
+        mBackgrounds.save(
             PageBackground(page = BackgroundPage.Chat, useCharacterBackground = true),
             chat
         )
@@ -417,20 +419,20 @@ class PageBackgroundRepositoryTest {
             backgroundUuid = null,
             prepared = portrait,
         )
-        assertEquals(portrait.file.uuid, backgrounds.observeChat(id).first().fileUuid)
-        assertEquals(0.3f, backgrounds.observeChat(id).first().bubbleOpacity)
+        assertEquals(portrait.file.uuid, mBackgrounds.observeChat(id).first().fileUuid)
+        assertEquals(0.3f, mBackgrounds.observeChat(id).first().bubbleOpacity)
         // 角色内容页只替换图片，完整保留通用页面的透明度和其他参数。
-        val general = backgrounds.observe(BackgroundPage.General).first()
+        val general = mBackgrounds.observe(BackgroundPage.General).first()
         assertEquals(
             general.copy(fileUuid = portrait.file.uuid),
-            backgrounds.observeCharacterContent(id).first(),
+            mBackgrounds.observeCharacterContent(id).first(),
         )
         // 禁用角色背景后使用对话图片；关闭跟随并清图后不再回退通用图片。
-        val raw = backgrounds.observe(BackgroundPage.Chat).first()
-        backgrounds.save(value = raw.copy(useCharacterBackground = false), prepared = null)
-        assertEquals(chat.file.uuid, backgrounds.observeChat(id).first().fileUuid)
-        assertEquals(general, backgrounds.observeCharacterContent(id).first())
-        backgrounds.save(
+        val raw = mBackgrounds.observe(BackgroundPage.Chat).first()
+        mBackgrounds.save(value = raw.copy(useCharacterBackground = false), prepared = null)
+        assertEquals(chat.file.uuid, mBackgrounds.observeChat(id).first().fileUuid)
+        assertEquals(general, mBackgrounds.observeCharacterContent(id).first())
+        mBackgrounds.save(
             value = raw.copy(
                 fileUuid = null,
                 useCharacterBackground = false,
@@ -438,23 +440,23 @@ class PageBackgroundRepositoryTest {
             ),
             prepared = null,
         )
-        assertNull(backgrounds.observeChat(id).first().fileUuid)
-        assertEquals(1f, backgrounds.observeChat(id).first().bubbleOpacity)
-        backgrounds.save(value = raw.copy(fileUuid = null), prepared = null)
-        assertEquals(portrait.file.uuid, backgrounds.observeChat(id).first().fileUuid)
+        assertNull(mBackgrounds.observeChat(id).first().fileUuid)
+        assertEquals(1f, mBackgrounds.observeChat(id).first().bubbleOpacity)
+        mBackgrounds.save(value = raw.copy(fileUuid = null), prepared = null)
+        assertEquals(portrait.file.uuid, mBackgrounds.observeChat(id).first().fileUuid)
         assertEquals(
             general.copy(fileUuid = portrait.file.uuid),
-            backgrounds.observeCharacterContent(id).first(),
+            mBackgrounds.observeCharacterContent(id).first(),
         )
         characters.deleteCharactersWithSessions(
             listOf(id),
             chatsConfirmed = true,
             lorebookId = null
         )
-        assertNull(files.getFileEntity(portrait.file.uuid))
-        assertEquals(common.file.uuid, backgrounds.observeChat(id).first().fileUuid)
-        assertEquals(general, backgrounds.observeCharacterContent(id).first())
-        files.withFileLease(common.file.uuid) { file -> assertEquals("shared", file.readText()) }
+        assertNull(mFiles.getFileEntity(portrait.file.uuid))
+        assertEquals(common.file.uuid, mBackgrounds.observeChat(id).first().fileUuid)
+        assertEquals(general, mBackgrounds.observeCharacterContent(id).first())
+        mFiles.withFileLease(common.file.uuid) { file -> assertEquals("shared", file.readText()) }
     }
 
     /** 无效模型关联导致角色与图片一起回滚；同一草稿可重试，替换和移除会回收旧索引。 */
@@ -462,17 +464,17 @@ class PageBackgroundRepositoryTest {
     fun characterBackgroundRollbackReplacementAndRemovalAreAtomic() = runBlocking {
         val gson = Gson()
         val characters = CharacterRepository(
-            mAppDatabase = database,
-            mMemory = MemoryRepository(database),
+            mAppDatabase = mDatabase,
+            mMemory = MemoryRepository(mDatabase),
             mGson = gson,
             mRegexCodec = RegexScriptCodec(gson),
             mImages = MessageImageRepository(
-                mDatabase = database,
-                mFiles = files,
+                mDatabase = mDatabase,
+                mFiles = mFiles,
             ),
         )
         val character = CharacterCardMapper(gson).parseCharacter("""{"name":"Lyra"}""").character
-        val first = files.prepareStream(
+        val first = mFiles.prepareStream(
             "character",
             ByteArrayInputStream("first".toByteArray()),
             "image/png"
@@ -484,7 +486,7 @@ class PageBackgroundRepositoryTest {
             prepared = first,
         )
         val saved = requireNotNull(characters.getCharacterById(id))
-        val next = files.prepareStream(
+        val next = mFiles.prepareStream(
             "character",
             ByteArrayInputStream("next".toByteArray()),
             "image/png"
@@ -500,8 +502,8 @@ class PageBackgroundRepositoryTest {
             }
             assertTrue(failure.isFailure)
             assertEquals(saved, characters.getCharacterById(id))
-            assertNull(files.getFileEntity(next.file.uuid))
-            files.withFileLease(first.file.uuid) { file -> assertEquals("first", file.readText()) }
+            assertNull(mFiles.getFileEntity(next.file.uuid))
+            mFiles.withFileLease(first.file.uuid) { file -> assertEquals("first", file.readText()) }
             // 重试只发布新的独占索引，旧图在成功事务之后才被删除。
             characters.saveCharacterWithAppearance(
                 character = saved,
@@ -509,7 +511,7 @@ class PageBackgroundRepositoryTest {
                 backgroundUuid = null,
                 prepared = next,
             )
-            assertNull(files.getFileEntity(first.file.uuid))
+            assertNull(mFiles.getFileEntity(first.file.uuid))
             assertEquals(next.file.uuid, characters.getCharacterById(id)?.backgroundFileUuid)
             characters.saveCharacterWithAppearance(
                 character = requireNotNull(characters.getCharacterById(id)),
@@ -518,9 +520,9 @@ class PageBackgroundRepositoryTest {
                 prepared = null,
             )
             assertNull(characters.getCharacterById(id)?.backgroundFileUuid)
-            assertNull(files.getFileEntity(next.file.uuid))
+            assertNull(mFiles.getFileEntity(next.file.uuid))
         } finally {
-            files.releasePrepared(next)
+            mFiles.releasePrepared(next)
         }
     }
 

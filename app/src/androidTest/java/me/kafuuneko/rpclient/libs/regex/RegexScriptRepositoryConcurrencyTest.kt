@@ -30,44 +30,48 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RegexScriptRepositoryConcurrencyTest {
-    private lateinit var database: AppDatabase
-    private lateinit var repository: RegexScriptRepository
-    private lateinit var characterRepository: CharacterRepository
+    private lateinit var mDatabase: AppDatabase
+    private lateinit var mRepository: RegexScriptRepository
+    private lateinit var mCharacterRepository: CharacterRepository
 
+    /** 在同一内存库中建立角色和正则仓库，覆盖共享绑定的事务行为。 */
     @Before
     fun setUp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        mDatabase = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
         val gson = Gson()
+        // 角色卡读写与脚本导入共用编码规则，保证两条路径识别同一组脚本。
         val codec = RegexScriptCodec(gson)
-        characterRepository = CharacterRepository(
-            mAppDatabase = database,
-            mMemory = MemoryRepository(database),
+        mCharacterRepository = CharacterRepository(
+            mAppDatabase = mDatabase,
+            mMemory = MemoryRepository(mDatabase),
             mGson = gson,
             mRegexCodec = codec,
             mImages = MessageImageRepository(
-                mDatabase = database,
+                mDatabase = mDatabase,
                 mFiles = FileRepository(
                     mContext = context,
-                    mAppDatabase = database,
+                    mAppDatabase = mDatabase,
                 ),
             ),
         )
-        repository = RegexScriptRepository(
+        mRepository = RegexScriptRepository(
             mContext = context,
             mGson = gson,
-            mAppDatabase = database,
+            mAppDatabase = mDatabase,
             mCodec = codec,
         )
     }
 
+    /** 关闭当前用例独占的内存库。 */
     @After
     fun tearDown() {
-        database.close()
+        mDatabase.close()
     }
 
+    /** 并发修改脚本时保留各次已提交的更新。 */
     @Test
     fun concurrentMutations_keepEveryCommittedUpdate() = runBlocking {
         val target = RegexScriptTarget(groupId = 0)
@@ -76,14 +80,14 @@ class RegexScriptRepositoryConcurrencyTest {
         coroutineScope {
             (0 until 40).map { index ->
                 async(Dispatchers.Default) {
-                    repository.updateScripts(target) { current ->
+                    mRepository.updateScripts(target) { current ->
                         current + script("script-$index")
                     }
                 }
             }.awaitAll()
         }
 
-        val scripts = repository.getScripts(target)
+        val scripts = mRepository.getScripts(target)
         assertEquals(40, scripts.size)
         assertEquals(
             (0 until 40).map { value -> "script-$value" }.toSet(),
@@ -91,24 +95,26 @@ class RegexScriptRepositoryConcurrencyTest {
         )
     }
 
+    /** 导入冲突按提交时最新的脚本列表解决。 */
     @Test
     fun importConflict_isResolvedAgainstLatestListAtCommitTime() = runBlocking {
         val target = RegexScriptTarget(groupId = 0)
         val imported = script("shared-id").copy(scriptName = "Imported")
-        val existing = repository.updateScripts(target) { listOf(script(imported.id)) }.single()
+        val existing = mRepository.updateScripts(target) { listOf(script(imported.id)) }.single()
 
         // 直接追加同名标识，让仓库在提交时为新行消歧，不能改写已有行。
-        val committed = repository.updateScripts(target) { it + imported }
+        val committed = mRepository.updateScripts(target) { it + imported }
         assertEquals(2, committed.size)
         assertEquals(existing, committed.first())
         assertEquals(imported.scriptName, committed.last().scriptName)
-        assertEquals(committed, repository.getScripts(target))
+        assertEquals(committed, mRepository.getScripts(target))
         assertNotEquals(committed[0].id, committed[1].id)
     }
 
+    /** 修改角色脚本时保留角色卡中的其他扩展字段。 */
     @Test
     fun characterMutation_preservesUnrelatedExtensions() = runBlocking {
-        val characterId = database.getCharacterDao().insertOrReplace(
+        val characterId = mDatabase.getCharacterDao().insertOrReplace(
             data = Character(
                 name = "Character",
                 avatar = "",
@@ -123,23 +129,24 @@ class RegexScriptRepositoryConcurrencyTest {
             ),
         )
         // 先按编辑器路径为角色绑定普通组，再验证组内容更新不改写扩展。
-        val groupId = repository.create("Embedded")
-        val settings = repository.settings(RegexDestination(RegexOwnerType.Character, characterId))
-        repository.save(settings, listOf(groupId), enabled = false)
+        val groupId = mRepository.create("Embedded")
+        val settings = mRepository.settings(RegexDestination(RegexOwnerType.Character, characterId))
+        mRepository.save(settings, listOf(groupId), enabled = false)
         val target = RegexScriptTarget(groupId)
 
-        repository.updateScripts(target) { current -> current + script("embedded") }
+        mRepository.updateScripts(target) { current -> current + script("embedded") }
 
-        val character = database.getCharacterDao().getCharacterById(characterId)
+        val character = mDatabase.getCharacterDao().getCharacterById(characterId)
         assertTrue(character?.extensionsJson.orEmpty().contains("vendor_extension"))
         assertEquals(
             listOf("embedded"),
-            repository.getScripts(target).map { regexScript -> regexScript.id })
+            mRepository.getScripts(target).map { regexScript -> regexScript.id })
     }
 
+    /** 保存角色时提取正则脚本，删除角色时级联清理其专属数据。 */
     @Test
     fun characterSave_extractsRegexAndDeleteCascadesOwnedState() = runBlocking {
-        val characterId = characterRepository.saveCharacter(
+        val characterId = mCharacterRepository.saveCharacter(
             character = Character(
                 name = "Character",
                 avatar = "",
@@ -164,30 +171,30 @@ class RegexScriptRepositoryConcurrencyTest {
                 """.trimIndent(),
             ),
         )
-        val settings = repository.settings(RegexDestination(RegexOwnerType.Character, characterId))
-        repository.save(settings, settings.ids, enabled = true)
+        val settings = mRepository.settings(RegexDestination(RegexOwnerType.Character, characterId))
+        mRepository.save(settings, settings.ids, enabled = true)
 
-        val stored = requireNotNull(characterRepository.getCharacterById(characterId))
+        val stored = requireNotNull(mCharacterRepository.getCharacterById(characterId))
         assertTrue(stored.extensionsJson.contains("vendor"))
         assertTrue(!stored.extensionsJson.contains("regex_scripts"))
         assertEquals(
             listOf("embedded"),
-            repository.characterScripts(characterId)
+            mRepository.characterScripts(characterId)
                 .map { regexScript -> regexScript.id },
         )
 
         // 本地复制得到独立条目，原角色授权不会随之复制。
-        val copyId = characterRepository.saveCharacter(stored.copy(id = 0))
-        val copy = requireNotNull(characterRepository.getCharacterById(copyId))
+        val copyId = mCharacterRepository.saveCharacter(stored.copy(id = 0))
+        val copy = requireNotNull(mCharacterRepository.getCharacterById(copyId))
         assertTrue(copy.regexGroupId != null && copy.regexGroupId != stored.regexGroupId)
-        assertTrue(!database.getRegexScriptDao().isCharacterAuthorized(copyId))
-        val entries = repository.characterScripts(copyId)
+        assertTrue(!mDatabase.getRegexScriptDao().isCharacterAuthorized(copyId))
+        val entries = mRepository.characterScripts(copyId)
         assertEquals("embedded", entries.single().id)
         assertTrue(
-            entries.single().rowId != database.getRegexScriptDao().getCharacterScripts(characterId)
+            entries.single().rowId != mDatabase.getRegexScriptDao().getCharacterScripts(characterId)
                 .single().rowId
         )
-        characterRepository.deleteCharactersWithSessions(
+        mCharacterRepository.deleteCharactersWithSessions(
             listOf(characterId),
             chatsConfirmed = true,
             lorebookId = null
@@ -195,9 +202,9 @@ class RegexScriptRepositoryConcurrencyTest {
 
         assertEquals(
             emptyList<RegexScript>(),
-            repository.characterScripts(characterId),
+            mRepository.characterScripts(characterId),
         )
-        assertTrue(!database.getRegexScriptDao().isCharacterAuthorized(characterId))
+        assertTrue(!mDatabase.getRegexScriptDao().isCharacterAuthorized(characterId))
     }
 
     /** 不同成员的规则、显式选择与角色权限互相隔离，删除组精确清理正整数引用。 */
@@ -208,75 +215,75 @@ class RegexScriptRepositoryConcurrencyTest {
             scenario = "", firstMessages = "", examplesOfDialogue = "", postHistoryInstructions = ""
         )
 
-        val a = characterRepository.saveCharacter(card())
-        val b = characterRepository.saveCharacter(card())
-        val group = database.getGroupChatSessionDao()
+        val a = mCharacterRepository.saveCharacter(card())
+        val b = mCharacterRepository.saveCharacter(card())
+        val group = mDatabase.getGroupChatSessionDao()
             .insertOrReplace(GroupChatSession(title = "g", createTime = 0, latestTime = 0))
-        database.getGroupChatMemberDao().insertOrIgnoreAll(
+        mDatabase.getGroupChatMemberDao().insertOrIgnoreAll(
             listOf(
                 GroupChatMember(group, a, 1, true),
                 GroupChatMember(group, b, 0)
             )
         )
-        val ids = (1..10).map { repository.create("same", listOf(script("s$it"))) }
+        val ids = (1..10).map { mRepository.create("same", listOf(script("s$it"))) }
         val first = ids.first()
         val last = ids.last()
         suspend fun bind(id: Long, key: Long, allow: Boolean) {
-            val settings = repository.settings(RegexDestination(RegexOwnerType.Character, id))
-            repository.save(settings, listOf(key), allow)
+            val settings = mRepository.settings(RegexDestination(RegexOwnerType.Character, id))
+            mRepository.save(settings, listOf(key), allow)
         }
         bind(a, first, true)
         bind(b, last, true)
-        assertEquals(first, repository.group(group, a).single().groupId)
-        assertEquals(last, repository.group(group, b).single().groupId)
-        assertTrue(repository.group(group, null).isEmpty())
-        val stale = repository.group(group, a)
+        assertEquals(first, mRepository.group(group, a).single().groupId)
+        assertEquals(last, mRepository.group(group, b).single().groupId)
+        assertTrue(mRepository.group(group, null).isEmpty())
+        val stale = mRepository.group(group, a)
 
         // 显式选择不传播角色授权，使用同名组按 ID 去重。
-        val settings = repository.settings(RegexDestination(RegexOwnerType.Group, group))
-        repository.save(settings, listOf(last, first), true)
-        assertEquals(listOf(first, last), repository.group(group, a).map { it.groupId })
+        val settings = mRepository.settings(RegexDestination(RegexOwnerType.Group, group))
+        mRepository.save(settings, listOf(last, first), true)
+        assertEquals(listOf(first, last), mRepository.group(group, a).map { it.groupId })
         bind(a, last, false)
-        assertFalse(database.hasRegexAccess(stale))
-        assertTrue(database.getRegexScriptDao().isCharacterAuthorized(b))
-        assertEquals(listOf(last, first), repository.group(group, a).map { it.groupId })
-        val story = database.getStoryDao()
+        assertFalse(mDatabase.hasRegexAccess(stale))
+        assertTrue(mDatabase.getRegexScriptDao().isCharacterAuthorized(b))
+        assertEquals(listOf(last, first), mRepository.group(group, a).map { it.groupId })
+        val story = mDatabase.getStoryDao()
             .insertOrReplace(Story(title = "story", createTime = 0, latestTime = 0))
         val target = RegexDestination(RegexOwnerType.Story, story)
-        val original = repository.settings(target)
-        repository.save(original, listOf(first, last), true)
-        val shared = repository.catalog().single { it.id == last }
+        val original = mRepository.settings(target)
+        mRepository.save(original, listOf(first, last), true)
+        val shared = mRepository.catalog().single { it.id == last }
         assertEquals(2, shared.characters)
         assertEquals(2, shared.selections)
         assertEquals(4, shared.references)
-        repository.delete(repository.catalog().single { it.id == first })
-        assertEquals(listOf(last), repository.settings(target).ids)
-        assertEquals(listOf(last), repository.settings(settings.target).ids)
-        assertTrue(runCatching { repository.save(original, listOf(last), true) }.isFailure)
-        repository.delete(repository.catalog().single { it.id == last })
-        assertFalse(database.getRegexScriptDao().isCharacterAuthorized(b))
-        assertNull(characterRepository.getCharacterById(a)?.regexGroupId)
-        assertTrue(repository.group(group, b).isEmpty())
+        mRepository.delete(mRepository.catalog().single { it.id == first })
+        assertEquals(listOf(last), mRepository.settings(target).ids)
+        assertEquals(listOf(last), mRepository.settings(settings.target).ids)
+        assertTrue(runCatching { mRepository.save(original, listOf(last), true) }.isFailure)
+        mRepository.delete(mRepository.catalog().single { it.id == last })
+        assertFalse(mDatabase.getRegexScriptDao().isCharacterAuthorized(b))
+        assertNull(mCharacterRepository.getCharacterById(a)?.regexGroupId)
+        assertTrue(mRepository.group(group, b).isEmpty())
     }
 
     /** 编辑与导入并发时，旧表单既不能覆盖新增条目，也不能复活已删除的组。 */
     @Test
     fun staleEditAndMissingDestinationCannotOverwriteEntries() = runBlocking {
-        val id = repository.create("g", listOf(script("dup")))
+        val id = mRepository.create("g", listOf(script("dup")))
         val target = RegexScriptTarget(id)
-        val old = repository.getScripts(target)
-        val added = repository.updateScripts(target) { it + script("dup") }
+        val old = mRepository.getScripts(target)
+        val added = mRepository.updateScripts(target) { it + script("dup") }
         assertNotEquals(added.first().id, added.last().id)
         assertEquals(old.first().rowId, added.first().rowId)
         // 快照冲突需要重新加载，不能误报为可直接重试的存储错误。
-        val stale = runCatching { repository.updateScripts(target, old) { emptyList() } }
+        val stale = runCatching { mRepository.updateScripts(target, old) { emptyList() } }
         assertTrue(stale.exceptionOrNull() is RegexConflictException)
-        assertEquals(added, repository.getScripts(target))
-        repository.delete(repository.catalog().single { it.id == id })
+        assertEquals(added, mRepository.getScripts(target))
+        mRepository.delete(mRepository.catalog().single { it.id == id })
         // 目标已删除时同样不能继续提交，更不能回退到全局。
-        val missing = runCatching { repository.updateScripts(target) { it + script("bad") } }
+        val missing = runCatching { mRepository.updateScripts(target) { it + script("bad") } }
         assertTrue(missing.exceptionOrNull() is RegexConflictException)
-        assertTrue(database.getRegexScriptDao().getGlobalScripts().isEmpty())
+        assertTrue(mDatabase.getRegexScriptDao().getGlobalScripts().isEmpty())
     }
 
     private fun script(id: String) = RegexScript(

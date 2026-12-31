@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.Gson
@@ -452,12 +453,14 @@ class PortableBackupRecoveryTest {
     private suspend fun seedAgentHistory(conversation: ConversationRef, messageId: Long) {
         val runs = AgentRunRepository(mPrimary, BuiltinToolRegistrations.catalog.defaultToolIds)
         runs.setEnabled(conversation, enabled = true)
-        SceneStateRepository(mPrimary, runs).applyAgentProposal(
-            conversation,
-            0,
-            listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
-            messageId
-        )
+        mPrimary.withTransaction {
+            SceneStateRepository(mPrimary, runs).applyAgentProposal(
+                conversation,
+                0,
+                listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
+                messageId
+            )
+        }
         // 即使归档中的旧消息不再存在，也要保留它曾经占用的编号。
         mPrimary.getAgentRunDao().insertRun(
             AgentRun(

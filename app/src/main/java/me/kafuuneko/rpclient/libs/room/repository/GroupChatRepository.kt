@@ -976,17 +976,6 @@ class GroupChatRepository(
             mMessageDao.getMessageById(id)
         }
 
-    /** 更新消息内容，并使覆盖该消息的旧摘要失效。 */
-    suspend fun updateMessageContent(id: Long, content: String) {
-        mAppDatabase.withTransaction {
-            updateMessageContentInternal(
-                id,
-                content,
-                imagesChanged = false
-            )
-        }
-    }
-
     /** 正文和有序附件共用同一派生数据失效边界。 */
     private suspend fun updateMessageContentInternal(
         id: Long,

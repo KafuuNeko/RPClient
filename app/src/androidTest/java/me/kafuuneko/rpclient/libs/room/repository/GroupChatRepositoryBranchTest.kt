@@ -189,7 +189,12 @@ class GroupChatRepositoryBranchTest {
         )
         mRepository.updateMemberMuted(branchId, mCharacterIds[1], muted = false)
         mRepository.removeMember(branchId, mCharacterIds.last())
-        mRepository.updateMessageContent(branch.messages.first().id, "Edited question")
+        mRepository.editMessageWithImages(
+            branchId,
+            branch.messages.first().id,
+            "Edited question",
+            images = emptyList()
+        )
         mRepository.deleteMessage(branch.messages[1].id)
         assertNull(mDatabase.getGroupChatSummaryDao().getLatest(branchId))
         assertEquals(original, mRepository.getGroupChatData(mSessionId))

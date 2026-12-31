@@ -24,7 +24,12 @@ internal object BackupDatabaseCodec {
         "lorebook_entries" to setOf("content", "extensionsJson", "rawJson"),
     )
 
-    /** 保留 Room 所需的空表与约束定义，FTS 影子表和运行期搜索维护触发器不参与导出。 */
+    /**
+     * 保留 Room 所需的空表与约束定义，FTS 影子表和运行期搜索维护触发器不参与导出。
+     *
+     * @param db 正在导出的源数据库。
+     * @return 包含数据库版本与可重建对象定义的备份结构。
+     */
     fun schemaJson(db: SupportSQLiteDatabase): JSONObject {
         val objects = JSONArray()
         // 不序列化 SQLite 自建表，避免恢复时与引擎创建的结构冲突。
@@ -58,7 +63,12 @@ internal object BackupDatabaseCodec {
         return JSONObject().put("userVersion", db.version).put("objects", objects)
     }
 
-    /** 列出需要保存业务数据行的表，排除设备本地状态。 */
+    /**
+     * 列出需要保存业务数据行的表，排除设备本地状态。
+     *
+     * @param db 正在导出的源数据库。
+     * @return 按表名升序排列的待导出表清单。
+     */
     fun tableNames(db: SupportSQLiteDatabase): List<String> {
         val result = mutableListOf<String>()
         db.query(
@@ -272,7 +282,16 @@ internal object BackupDatabaseCodec {
         return result.mapValues { it.value.toList() }
     }
 
-    /** 重建暂存数据库，导入原始行后恢复索引、触发器并验证外键。 */
+    /**
+     * 重建暂存数据库，导入原始行后恢复索引、触发器并验证外键。
+     *
+     * @param schema 备份中的数据库版本与对象定义。
+     * @param tableRows 按表名分组的备份数据行。
+     * @param destination 暂存库路径，已有文件会被删除。
+     * @param onPruned 提供回调时允许清理可裁剪的孤立记录，并通过回调报告清理结果。
+     * @throws IllegalStateException 备份缺少对象清单或包含不支持的对象类型。
+     * @throws IllegalArgumentException 对象定义与类型不符、数据表未知或重建后的完整性校验失败。
+     */
     fun reconstructDatabase(
         schema: JSONObject,
         tableRows: Map<String, List<JSONObject>>,
@@ -367,7 +386,7 @@ internal object BackupDatabaseCodec {
         }
     }
 
-    private val MEMORY_TABLES = setOf("memories", "memory_revisions", "memory_sources")
+    private val mMemoryTables = setOf("memories", "memory_revisions", "memory_sources")
 
     /** 反复删除缺少父记录的行，直到外键检查通过；级联子记录由外键动作处理。 */
     private fun pruneForeignKeyViolations(db: SQLiteDatabase, report: (String) -> Unit) {
@@ -378,7 +397,7 @@ internal object BackupDatabaseCodec {
                 while (cursor.moveToNext()) {
                     val table = cursor.getString(0)
                     val parent = cursor.getString(2)
-                    require(table !in MEMORY_TABLES && parent !in MEMORY_TABLES) {
+                    require(table !in mMemoryTables && parent !in mMemoryTables) {
                         "Backup contains an invalid authoritative memory reference."
                     }
                     require(table != "user_personas" && parent != "user_personas") {
@@ -405,7 +424,7 @@ internal object BackupDatabaseCodec {
 
     /** 比较暂存库修剪前后的权威数据行数，旧备份可以没有记忆表。 */
     private fun memoryRowCounts(db: SQLiteDatabase): List<Long> =
-        MEMORY_TABLES.filter { sqliteTableExists(db, it) }.map { table ->
+        mMemoryTables.filter { sqliteTableExists(db, it) }.map { table ->
             db.rawQuery("SELECT COUNT(*) FROM " + quote(table), null).use { cursor ->
                 check(cursor.moveToFirst()) { "Could not count staged memories." }
                 cursor.getLong(0)

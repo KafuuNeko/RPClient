@@ -2218,7 +2218,12 @@ class ImageConversationFlowTest {
                     assertEquals("Test island", group.getSessionById(id)?.scenario)
 
                     // 固定目标正文，失败后检查原消息仍在，重试成功更新同一个 ID。
-                    group.updateMessageContent(latest.id, "Original before retry")
+                    group.editMessageWithImages(
+                        id,
+                        latest.id,
+                        "Original before retry",
+                        images = emptyList()
+                    )
                     fixture.server.failNext = true
                     vm.emit(GroupChatUiIntent.OpenSettings)
                     vm.emit(GroupChatUiIntent.RegenerateLast)
@@ -2737,8 +2742,8 @@ internal object ConversationFlowFixture {
 
     /** 只监听设备回环地址，返回固定文本并记录合成测试请求。 */
     internal class LocalModelServer : AutoCloseable {
-        private val socket = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
-        val port: Int get() = socket.localPort
+        private val mSocket = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        val port: Int get() = mSocket.localPort
         val requests = CopyOnWriteArrayList<String>()
 
         @Volatile
@@ -2767,10 +2772,10 @@ internal object ConversationFlowFixture {
 
         @Volatile
         var stallAtRequest = -1
-        private val worker = thread(isDaemon = true, name = "image-model-fixture") {
-            while (!socket.isClosed) {
+        private val mWorker = thread(isDaemon = true, name = "image-model-fixture") {
+            while (!mSocket.isClosed) {
                 try {
-                    socket.accept().use { client ->
+                    mSocket.accept().use { client ->
                         val input = DataInputStream(client.getInputStream())
                         val route = input.readLine()
                         var length = 0
@@ -2843,7 +2848,7 @@ internal object ConversationFlowFixture {
                         }
                     }
                 } catch (_: IOException) {
-                    if (socket.isClosed) break
+                    if (mSocket.isClosed) break
                 }
             }
         }
@@ -2881,8 +2886,8 @@ internal object ConversationFlowFixture {
 
         /** 释放回环端口，并等待工作线程结束。 */
         override fun close() {
-            socket.close()
-            worker.join(1000)
+            mSocket.close()
+            mWorker.join(1000)
         }
     }
 }

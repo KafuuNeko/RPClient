@@ -40,7 +40,9 @@ class SceneStateRepository(
         mDao.revisions(conversation.key)
 
     /**
-     * 在正文提案事务中复核版本与生效边界，避免覆盖同轮之前的剧情变更。
+     * 复核版本与生效边界，避免覆盖同轮之前的剧情变更。
+     * 调用方须先初始化会话状态，并在提交正文的同一事务中应用提案。
+     *
      * @param conversation 持有剧情状态的会话。
      * @param expectedRevision 提案基于的修订号。
      * @param changes 本次已验证的剧情增量。
@@ -223,15 +225,22 @@ class SceneStateRepository(
                 last.effectiveAfterMessageId,
                 target?.undoRevision ?: -1
             )
-            Unit
         }
 
+    /**
+     * 在调用方的事务中同步更新当前快照、追加修订并裁剪历史。
+     *
+     * @param current 当前会话的剧情快照，提供单调递增的修订基准。
+     * @param json 本次修订生效后的完整剧情状态。
+     * @param boundary 修订生效的消息主键，会话起点使用零。
+     * @param undoRevision 下次撤销的目标修订，负值表示无法继续撤销。
+     */
     private suspend fun append(
         current: SceneState,
         json: String,
         boundary: Long,
         undoRevision: Long = current.revision
-    ): SceneState {
+    ) {
         // 当前快照和撤销链共享单调版本，撤销也需要分配新版本。
         val next = current.copy(
             revision = current.revision + 1,
@@ -251,7 +260,6 @@ class SceneStateRepository(
         )
         // 新快照和可见修订已经写入，再裁剪超出保留窗口的记录。
         mDao.prune(next.conversationKey)
-        return next
     }
 
     private suspend fun validateBoundary(conversation: ConversationRef, boundary: Long) {

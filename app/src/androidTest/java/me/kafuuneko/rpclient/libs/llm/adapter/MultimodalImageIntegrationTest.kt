@@ -110,16 +110,16 @@ import org.junit.runner.RunWith
 /** 使用真实 Android 解码、Room、临时 HTTP 文件和 OkHttp 写出验证端到端协议；不访问外网。 */
 @RunWith(AndroidJUnit4::class)
 class MultimodalImageIntegrationTest {
-    private lateinit var directory: File
-    private lateinit var context: Context
-    private lateinit var database: AppDatabase
-    private lateinit var logDatabase: RequestLogDatabase
-    private lateinit var files: FileRepository
-    private lateinit var media: MessageImageRuntime
-    private lateinit var chat: ChatRepository
-    private lateinit var logs: LLMRequestLogRepository
-    private var sessionId = 0L
-    private var previousDebug = false
+    private lateinit var mDirectory: File
+    private lateinit var mContext: Context
+    private lateinit var mDatabase: AppDatabase
+    private lateinit var mLogDatabase: RequestLogDatabase
+    private lateinit var mFiles: FileRepository
+    private lateinit var mMedia: MessageImageRuntime
+    private lateinit var mChat: ChatRepository
+    private lateinit var mLogs: LLMRequestLogRepository
+    private var mSessionId = 0L
+    private var mPreviousDebug = false
 
     /** 预览失败不能解除另一个仍在读取图片的任务对发送按钮的保护。 */
     @Test
@@ -153,10 +153,10 @@ class MultimodalImageIntegrationTest {
             }
         }
         val resolver = ContentResolver.wrap(provider)
-        val providerContext = object : ContextWrapper(context) {
+        val providerContext = object : ContextWrapper(mContext) {
             override fun getContentResolver() = resolver
         }
-        val files = FileRepository(providerContext, database)
+        val files = FileRepository(providerContext, mDatabase)
         val coordinator =
             MessageImageCoordinator(MessageImageRuntime(providerContext, files), files) {}
         coordinator.choose(editing = false)
@@ -193,9 +193,10 @@ class MultimodalImageIntegrationTest {
         assertFalse(coordinator.state.loadState.isBusy)
     }
 
+    /** 切换编辑目标后丢弃上一条消息的选图结果。 */
     @Test
     fun switchingEditorRejectsPickerResultFromPreviousMessage() = runBlocking {
-        val coordinator = MessageImageCoordinator(media, files) {}
+        val coordinator = MessageImageCoordinator(mMedia, mFiles) {}
         coordinator.startEditing(listOf("message-a-image"))
         coordinator.choose(editing = true)
         coordinator.startEditing(listOf("message-b-image"))
@@ -204,15 +205,16 @@ class MultimodalImageIntegrationTest {
         assertEquals(R.string.image_edit_ended, coordinator.state.errorResId)
     }
 
+    /** 旧选图任务取消时不得清除新消息的处理状态。 */
     @Test
     fun switchingEditorCancelsOldPickWithoutClearingNewProcessingState() = runBlocking {
-        val coordinator = MessageImageCoordinator(media, files) {}
-        val lockDraft = media.prepare("lock", Uri.fromFile(fixture()))
+        val coordinator = MessageImageCoordinator(mMedia, mFiles) {}
+        val lockDraft = mMedia.prepare("lock", Uri.fromFile(fixture()))
         val locked = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         // 用真实文件仓库的锁暂停准备，稳定覆盖 A 未完成时切换到 B 的窗口。
         val holder = async {
-            files.withPreparedFile(lockDraft) {
+            mFiles.withPreparedFile(lockDraft) {
                 locked.complete(Unit)
                 release.await()
             }
@@ -244,37 +246,40 @@ class MultimodalImageIntegrationTest {
             release.complete(Unit)
             holder.await()
             coordinator.releaseDrafts()
-            files.releasePrepared(lockDraft)
+            mFiles.releasePrepared(lockDraft)
         }
     }
 
+    /** 隔离图片目录和请求日志，建立可实际发送图文的单聊环境。 */
     @Before
     fun setUp() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
-        directory = File(base.cacheDir, "image-wire-${UUID.randomUUID()}").apply { mkdirs() }
-        context = object : ContextWrapper(base) {
-            override fun getDir(name: String, mode: Int) = File(directory, name).apply { mkdirs() }
-            override fun getCacheDir() = File(directory, "cache").apply { mkdirs() }
+        mDirectory = File(base.cacheDir, "image-wire-${UUID.randomUUID()}").apply { mkdirs() }
+        mContext = object : ContextWrapper(base) {
+            override fun getDir(name: String, mode: Int) = File(mDirectory, name).apply { mkdirs() }
+            override fun getCacheDir() = File(mDirectory, "cache").apply { mkdirs() }
         }
         // 隔离所有数据库和磁盘目录，不读取或修改用户聊天。
-        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).withTestPersonas()
-            .build()
-        logDatabase = Room.inMemoryDatabaseBuilder(context, RequestLogDatabase::class.java).build()
-        files = FileRepository(context, database)
-        media = MessageImageRuntime(context, files) { ImageSendSettings() }
-        chat = ChatRepository(
-            mAppDatabase = database,
-            mMemory = MemoryRepository(database),
-            mPersonas = UserPersonaRepository(database, files),
+        mDatabase =
+            Room.inMemoryDatabaseBuilder(mContext, AppDatabase::class.java).withTestPersonas()
+                .build()
+        mLogDatabase =
+            Room.inMemoryDatabaseBuilder(mContext, RequestLogDatabase::class.java).build()
+        mFiles = FileRepository(mContext, mDatabase)
+        mMedia = MessageImageRuntime(mContext, mFiles) { ImageSendSettings() }
+        mChat = ChatRepository(
+            mAppDatabase = mDatabase,
+            mMemory = MemoryRepository(mDatabase),
+            mPersonas = UserPersonaRepository(mDatabase, mFiles),
             mGson = Gson(),
-            mImages = MessageImageRepository(database, files),
+            mImages = MessageImageRepository(mDatabase, mFiles),
             mScenes = SceneStateRepository(
-                database,
-                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+                mDatabase,
+                AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
             ),
         )
-        logs = LLMRequestLogRepository(logDatabase)
-        val characterId = database.getCharacterDao().insertOrReplace(
+        mLogs = LLMRequestLogRepository(mLogDatabase)
+        val characterId = mDatabase.getCharacterDao().insertOrReplace(
             data = Character(
                 name = "test",
                 avatar = "",
@@ -287,7 +292,7 @@ class MultimodalImageIntegrationTest {
                 postHistoryInstructions = "",
             ),
         )
-        sessionId = database.getChatSessionDao().insertOrReplace(
+        mSessionId = mDatabase.getChatSessionDao().insertOrReplace(
             data = ChatSession(
                 characterId = characterId,
                 createTime = 1,
@@ -299,23 +304,24 @@ class MultimodalImageIntegrationTest {
                 userDescription = "",
             ),
         )
-        previousDebug = AppModel.debugModeEnabled
+        mPreviousDebug = AppModel.debugModeEnabled
         AppModel.debugModeEnabled = true
     }
 
+    /** 恢复调试开关并释放两个测试库和图片目录。 */
     @After
     fun tearDown() {
-        AppModel.debugModeEnabled = previousDebug
-        database.close()
-        logDatabase.close()
-        directory.deleteRecursively()
+        AppModel.debugModeEnabled = mPreviousDebug
+        mDatabase.close()
+        mLogDatabase.close()
+        mDirectory.deleteRecursively()
     }
 
     /** 创建公开的合成色块图片，不使用用户素材。 */
     private fun fixture(jpeg: Boolean = false): File {
         val bitmap = Bitmap.createBitmap(320, 160, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(if (jpeg) Color.RED else Color.argb(128, 20, 120, 220))
-        return File(directory, UUID.randomUUID().toString()).also { file ->
+        return File(mDirectory, UUID.randomUUID().toString()).also { file ->
             file.outputStream().use { output ->
                 bitmap.compress(
                     if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG,
@@ -339,8 +345,8 @@ class MultimodalImageIntegrationTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                 .code(200).message("OK").body(body.toResponseBody()).build()
         }.build()
-        val runtime = MessageImageRuntime(context, files, MarkdownImageHttpClient(client))
-        val coordinator = MessageImageCoordinator(runtime, files) {}
+        val runtime = MessageImageRuntime(mContext, mFiles, MarkdownImageHttpClient(client))
+        val coordinator = MessageImageCoordinator(runtime, mFiles) {}
         val target = MarkdownImageTarget.RemoteUrl("https://example.org/preview")
         coordinator.handle(MessageImageAction.PreviewMarkdown(target))
 
@@ -356,14 +362,14 @@ class MultimodalImageIntegrationTest {
         assertFalse(coordinator.claimSave(first))
         assertTrue(coordinator.claimSave(requireNotNull(coordinator.pendingSaveLaunch)))
         assertFalse(coordinator.claimSave(next))
-        val output = File(directory, "download.jpg")
+        val output = File(mDirectory, "download.jpg")
         coordinator.handle(MessageImageAction.SaveResult(Uri.fromFile(output)))
         assertTrue(output.readBytes().contentEquals(bytes))
         assertEquals(2, requests)
 
         // HTTP 成功但正文是错误页时不应打开系统选择器。
         assertNull(coordinator.beginSave())
-        assertTrue(context.cacheDir.resolve("image-requests").listFiles().orEmpty().isEmpty())
+        assertTrue(mContext.cacheDir.resolve("image-requests").listFiles().orEmpty().isEmpty())
     }
 
     /** 新图片只在提交时处理；修改设置不能改变历史字节，删除最后引用后没有发送副本残留。 */
@@ -378,12 +384,12 @@ class MultimodalImageIntegrationTest {
             saveAttributes()
         }
         var settings = ImageSendSettings(ImageSendMode.Original)
-        val runtime = MessageImageRuntime(context, files) { settings }
+        val runtime = MessageImageRuntime(mContext, mFiles) { settings }
         val prepared = runtime.prepare("settings", Uri.fromFile(original))
         val saved =
             runtime.submitWithHashMap(listOf(MessageImageInput.Prepared(prepared))) { items, _ ->
-                chat.createUserMessageWithImages(
-                    sessionId,
+                mChat.createUserMessageWithImages(
+                    mSessionId,
                     "",
                     items.filterIsInstance<MessageImageInput.Prepared>()
                 )
@@ -416,8 +422,8 @@ class MultimodalImageIntegrationTest {
         val next = runtime.prepare("settings", Uri.fromFile(original))
         val compressed =
             runtime.submitWithHashMap(listOf(MessageImageInput.Prepared(next))) { items, _ ->
-                chat.createUserMessageWithImages(
-                    sessionId,
+                mChat.createUserMessageWithImages(
+                    mSessionId,
                     "",
                     items.filterIsInstance<MessageImageInput.Prepared>()
                 )
@@ -428,27 +434,28 @@ class MultimodalImageIntegrationTest {
             .single()
         assertEquals(128, custom.width)
         assertEquals(256, custom.height)
-        val stored = requireNotNull(files.getFile(custom.uuid))
+        val stored = requireNotNull(mFiles.getFile(custom.uuid))
         assertFalse(original.readBytes().contentEquals(stored.readBytes()))
-        val destination = File(directory, "saved.jpg")
+        val destination = File(mDirectory, "saved.jpg")
         runtime.save(custom.uuid, Uri.fromFile(destination))
         assertTrue(stored.readBytes().contentEquals(destination.readBytes()))
         assertTrue(
-            File(directory, "repository/staging").listFiles()
+            File(mDirectory, "repository/staging").listFiles()
                 .orEmpty()
                 .isEmpty(),
         )
         assertTrue(
-            context
+            mContext
                 .cacheDir
                 .listFiles()
                 .orEmpty()
                 .isEmpty(),
         )
-        chat.deleteMessage(compressed.key.messageId)
+        mChat.deleteMessage(compressed.key.messageId)
         assertFalse(stored.exists())
-        chat.deleteMessage(saved.key.messageId)
-        assertTrue(File(directory, "repository").listFiles().orEmpty().none { file -> file.isFile })
+        mChat.deleteMessage(saved.key.messageId)
+        assertTrue(
+            File(mDirectory, "repository").listFiles().orEmpty().none { file -> file.isFile })
     }
 
     /** 原图发送限制在提交时检查；失败保留草稿，切换压缩后可重试且不保留源图。 */
@@ -457,14 +464,14 @@ class MultimodalImageIntegrationTest {
         val bitmap = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
         val random = Random(42)
         bitmap.setPixels(IntArray(1024 * 1024) { random.nextInt() }, 0, 1024, 0, 0, 1024, 1024)
-        val original = File(directory, "noise.png")
+        val original = File(mDirectory, "noise.png")
         original.outputStream()
             .use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output) }
         bitmap.recycle()
         assertTrue(original.length() > 2L * 1024 * 1024)
         var settings = ImageSendSettings(ImageSendMode.Original)
-        val runtime = MessageImageRuntime(context, files) { settings }
-        val coordinator = MessageImageCoordinator(runtime, files) {}
+        val runtime = MessageImageRuntime(mContext, mFiles) { settings }
+        val coordinator = MessageImageCoordinator(runtime, mFiles) {}
         coordinator.choose(editing = false)
         coordinator.handle(MessageImageAction.Picked(listOf(Uri.fromFile(original))))
         val source = coordinator.draftInputs().single().value
@@ -472,8 +479,8 @@ class MultimodalImageIntegrationTest {
         // 选图不预生成发送文件；失败不能创建空消息或丢失用户草稿。
         val failure = runCatching {
             coordinator.submitWithRewrites { items, _ ->
-                chat.createUserMessageWithImages(
-                    sessionId = sessionId,
+                mChat.createUserMessageWithImages(
+                    sessionId = mSessionId,
                     content = "",
                     images = items.filterIsInstance<MessageImageInput.Prepared>(),
                 )
@@ -482,7 +489,7 @@ class MultimodalImageIntegrationTest {
         assertEquals(ImageRequestFailure.OriginalTooLarge, failure.failure)
         assertEquals(listOf(source.file.uuid), coordinator.state.draft)
         assertFalse(coordinator.state.loadState.isBusy)
-        assertTrue(chat.getMessagesBySessionId(sessionId).isEmpty())
+        assertTrue(mChat.getMessagesBySessionId(mSessionId).isEmpty())
         settings = ImageSendSettings(
             mode = ImageSendMode.Custom,
             maxFileKiB = 64,
@@ -490,8 +497,8 @@ class MultimodalImageIntegrationTest {
             maxHeight = 1024
         )
         val saved = coordinator.submitWithRewrites { items, _ ->
-            chat.createUserMessageWithImages(
-                sessionId,
+            mChat.createUserMessageWithImages(
+                mSessionId,
                 "",
                 items.filterIsInstance<MessageImageInput.Prepared>()
             )
@@ -508,15 +515,15 @@ class MultimodalImageIntegrationTest {
             decoded.recycle()
         }
         assertTrue(coordinator.state.draft.isEmpty())
-        assertNull(files.getFileEntity(source.file.uuid))
-        assertFalse(File(directory, "repository/${source.file.hash}").exists())
+        assertNull(mFiles.getFileEntity(source.file.uuid))
+        assertFalse(File(mDirectory, "repository/${source.file.hash}").exists())
         assertTrue(
-            File(directory, "repository/staging").listFiles()
+            File(mDirectory, "repository/staging").listFiles()
                 .orEmpty()
                 .isEmpty(),
         )
         assertTrue(
-            context
+            mContext
                 .cacheDir
                 .listFiles()
                 .orEmpty()
@@ -527,10 +534,10 @@ class MultimodalImageIntegrationTest {
     /** 单次提交冻结设置；历史请求不读取设置，批量处理失败释放已经完成的处理结果。 */
     @Test
     fun submissionFreezesSettingsAndFailedBatchLeavesOnlySourceDrafts() = runBlocking {
-        val first = media.prepare("batch", Uri.fromFile(fixture(jpeg = true)))
-        val second = media.prepare("batch", Uri.fromFile(fixture()))
+        val first = mMedia.prepare("batch", Uri.fromFile(fixture(jpeg = true)))
+        val second = mMedia.prepare("batch", Uri.fromFile(fixture()))
         var reads = 0
-        val runtime = MessageImageRuntime(context, files) {
+        val runtime = MessageImageRuntime(mContext, mFiles) {
             reads++
             ImageSendSettings(
                 mode = ImageSendMode.Custom,
@@ -541,8 +548,8 @@ class MultimodalImageIntegrationTest {
         }
         val inputs = listOf(first, second).map(MessageImageInput::Prepared)
         val saved = runtime.submitWithHashMap(inputs) { items, _ ->
-            chat.createUserMessageWithImages(
-                sessionId,
+            mChat.createUserMessageWithImages(
+                mSessionId,
                 "",
                 items.filterIsInstance<MessageImageInput.Prepared>()
             )
@@ -551,8 +558,8 @@ class MultimodalImageIntegrationTest {
         assertEquals(1, reads)
         assertTrue(refs.all { image -> image.width <= 128 && image.height <= 128 })
         // 第二张在处理时失败，第一张的新结果也必须清理，源草稿仍可重试。
-        val good = media.prepare("failure", Uri.fromFile(fixture()))
-        val bad = files.prepareStream(
+        val good = mMedia.prepare("failure", Uri.fromFile(fixture()))
+        val bad = mFiles.prepareStream(
             "failure",
             ByteArrayInputStream("invalid".toByteArray()),
             "image/png"
@@ -571,7 +578,7 @@ class MultimodalImageIntegrationTest {
             }.isFailure,
         )
         assertFalse(committed)
-        val staging = File(directory, "repository/staging").listFiles()
+        val staging = File(mDirectory, "repository/staging").listFiles()
             .orEmpty()
             .map { file -> file.name }
             .toSet()
@@ -579,35 +586,36 @@ class MultimodalImageIntegrationTest {
             setOf(good.handle, "${good.handle}.meta", bad.handle, "${bad.handle}.meta"),
             staging
         )
-        files.releasePrepared(good)
-        files.releasePrepared(bad)
+        mFiles.releasePrepared(good)
+        mFiles.releasePrepared(bad)
     }
 
     /** 在写入最终文件时取消，半成品和索引不能残留，也不能影响仍可重试的源草稿。 */
     @Test
     fun cancelledFileGenerationRemovesPartialOutputAndKeepsSourceDraft() = runBlocking {
-        val source = media.prepare("cancel", Uri.fromFile(fixture()))
+        val source = mMedia.prepare("cancel", Uri.fromFile(fixture()))
         val started = CompletableDeferred<Unit>()
         val job = async {
-            files.prepareGenerated("cancel") { target ->
+            mFiles.prepareGenerated("cancel") { target ->
                 target.writeText("partial image")
                 started.complete(Unit)
                 awaitCancellation()
             }
         }
+        // 等半成品实际写入后再取消，覆盖生成过程中的文件清理。
         withTimeout(timeMillis = 5_000) { started.await() }
         job.cancelAndJoin()
         assertEquals(
             setOf(source.handle, "${source.handle}.meta"),
-            File(directory, "repository/staging").listFiles()
+            File(mDirectory, "repository/staging").listFiles()
                 .orEmpty()
                 .map { file -> file.name }
                 .toSet(),
         )
-        assertNull(files.getFileEntity(source.file.uuid))
-        files.releasePrepared(source)
+        assertNull(mFiles.getFileEntity(source.file.uuid))
+        mFiles.releasePrepared(source)
         assertTrue(
-            File(directory, "repository/staging").listFiles()
+            File(mDirectory, "repository/staging").listFiles()
                 .orEmpty()
                 .isEmpty(),
         )
@@ -617,8 +625,8 @@ class MultimodalImageIntegrationTest {
     @Test
     fun editingKeepsExistingBytesAndRollsBackBeforeReleasingRemovedImages() = runBlocking {
         var settings = ImageSendSettings(ImageSendMode.Original)
-        val runtime = MessageImageRuntime(context, files) { settings }
-        val coordinator = MessageImageCoordinator(runtime, files) {}
+        val runtime = MessageImageRuntime(mContext, mFiles) { settings }
+        val coordinator = MessageImageCoordinator(runtime, mFiles) {}
         coordinator.choose(editing = false)
         coordinator.handle(
             MessageImageAction.Picked(
@@ -629,15 +637,15 @@ class MultimodalImageIntegrationTest {
             )
         )
         val saved = coordinator.submitWithRewrites { items, _ ->
-            chat.createUserMessageWithImages(
-                sessionId,
+            mChat.createUserMessageWithImages(
+                mSessionId,
                 "old",
                 items.filterIsInstance<MessageImageInput.Prepared>()
             )
         }
         val ids = saved.images.map { messageImageWithFile -> messageImageWithFile.image.imageUuid }
-        val removed = requireNotNull(files.getFile(ids[0]))
-        val retained = requireNotNull(files.getFile(ids[1])).readBytes()
+        val removed = requireNotNull(mFiles.getFile(ids[0]))
+        val retained = requireNotNull(mFiles.getFile(ids[1])).readBytes()
         settings = ImageSendSettings(
             mode = ImageSendMode.Custom,
             maxFileKiB = 64,
@@ -654,14 +662,14 @@ class MultimodalImageIntegrationTest {
             .single()
             .value
         // 让事务在附件替换之后失败，验证正文、关系和旧文件一起回滚。
-        database.openHelper.writableDatabase.execSQL(
+        mDatabase.openHelper.writableDatabase.execSQL(
             sql = "CREATE TRIGGER fail_edit BEFORE UPDATE ON chat_messages BEGIN SELECT RAISE(ABORT, 'test'); END",
         )
         assertTrue(
             runCatching {
                 coordinator.submitWithRewrites(editing = true) { items, _ ->
-                    chat.editMessageWithImages(
-                        sessionId = sessionId,
+                    mChat.editMessageWithImages(
+                        sessionId = mSessionId,
                         messageId = saved.key.messageId,
                         content = "new",
                         images = items,
@@ -669,27 +677,27 @@ class MultimodalImageIntegrationTest {
                 }
             }.isFailure,
         )
-        database.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_edit")
-        assertEquals("old", chat.getMessageById(saved.key.messageId)!!.content)
+        mDatabase.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_edit")
+        assertEquals("old", mChat.getMessageById(saved.key.messageId)!!.content)
         assertEquals(
             ids,
-            chat.getMessagesWithImages(listOf(saved.key.messageId))
+            mChat.getMessagesWithImages(listOf(saved.key.messageId))
                 .single().images.map { messageImageWithFile -> messageImageWithFile.image.imageUuid },
         )
         assertTrue(removed.exists())
         assertEquals(
             setOf(added.handle, "${added.handle}.meta"),
-            File(directory, "repository/staging").listFiles()
+            File(mDirectory, "repository/staging").listFiles()
                 .orEmpty()
                 .map { file -> file.name }
                 .toSet(),
         )
         val edited = coordinator.submitWithRewrites(editing = true) { items, _ ->
-            chat.editMessageWithImages(sessionId, saved.key.messageId, "new", items)
+            mChat.editMessageWithImages(mSessionId, saved.key.messageId, "new", items)
         }
         assertFalse(removed.exists())
         assertEquals(ids[1], edited.images.first().image.imageUuid)
-        assertTrue(retained.contentEquals(requireNotNull(files.getFile(ids[1])).readBytes()))
+        assertTrue(retained.contentEquals(requireNotNull(mFiles.getFile(ids[1])).readBytes()))
         assertTrue(
             runtime
                 .references(listOf(edited))
@@ -698,7 +706,7 @@ class MultimodalImageIntegrationTest {
                 .width <= 128,
         )
         assertTrue(
-            File(directory, "repository/staging").listFiles()
+            File(mDirectory, "repository/staging").listFiles()
                 .orEmpty()
                 .isEmpty(),
         )
@@ -707,15 +715,16 @@ class MultimodalImageIntegrationTest {
         coordinator.choose(editing = true)
         coordinator.handle(MessageImageAction.Picked(listOf(Uri.fromFile(fixture()))))
         coordinator.cancelEditing()
-        assertTrue(retained.contentEquals(requireNotNull(files.getFile(ids[1])).readBytes()))
-        assertEquals(edited, chat.getMessagesWithImages(listOf(saved.key.messageId)).single())
+        assertTrue(retained.contentEquals(requireNotNull(mFiles.getFile(ids[1])).readBytes()))
+        assertEquals(edited, mChat.getMessagesWithImages(listOf(saved.key.messageId)).single())
         assertTrue(
-            File(directory, "repository/staging").listFiles()
+            File(mDirectory, "repository/staging").listFiles()
                 .orEmpty()
                 .isEmpty(),
         )
-        chat.deleteSession(sessionId)
-        assertTrue(File(directory, "repository").listFiles().orEmpty().none { file -> file.isFile })
+        mChat.deleteSession(mSessionId)
+        assertTrue(
+            File(mDirectory, "repository").listFiles().orEmpty().none { file -> file.isFile })
     }
 
     /** 保存文档类型必须来自真实字节，且草稿和历史图片导出均保留原图。 */
@@ -724,44 +733,45 @@ class MultimodalImageIntegrationTest {
         for (jpeg in listOf(false, true)) {
             val original = fixture(jpeg)
             // 故意声明错误类型，确保导出不信任选择器或文件索引的 MIME。
-            val prepared = files.prepareStream(
+            val prepared = mFiles.prepareStream(
                 "export",
                 ByteArrayInputStream(original.readBytes()),
                 "image/webp"
             )
-            val metadata = media.exportMetadata(prepared.file.uuid, prepared)
+            val metadata = mMedia.exportMetadata(prepared.file.uuid, prepared)
             val expectedMime = if (jpeg) "image/jpeg" else "image/png"
             val expectedName = if (jpeg) "image.jpg" else "image.png"
             assertEquals(expectedMime, metadata.mimeType)
             assertEquals(expectedName, metadata.fileName)
-            val intent = CreateImageDocumentContract().createIntent(context, metadata)
+            val intent = CreateImageDocumentContract().createIntent(mContext, metadata)
             assertEquals(expectedMime, intent.type)
             assertEquals(expectedName, intent.getStringExtra(Intent.EXTRA_TITLE))
-            val draftDestination = File(directory, "draft-$expectedName")
-            media.save(prepared.file.uuid, Uri.fromFile(draftDestination), prepared)
+            val draftDestination = File(mDirectory, "draft-$expectedName")
+            mMedia.save(prepared.file.uuid, Uri.fromFile(draftDestination), prepared)
             assertTrue(original.readBytes().contentEquals(draftDestination.readBytes()))
             // 持久化后使用文件租约重新识别并保存，不能误导出 JPEG/PNG 发送缓存。
-            chat.createUserMessageWithImages(
-                sessionId,
+            mChat.createUserMessageWithImages(
+                mSessionId,
                 "",
                 listOf(MessageImageInput.Prepared(prepared))
             )
-            assertEquals(metadata, media.exportMetadata(prepared.file.uuid))
-            val historyDestination = File(directory, "history-$expectedName")
-            media.save(prepared.file.uuid, Uri.fromFile(historyDestination))
+            assertEquals(metadata, mMedia.exportMetadata(prepared.file.uuid))
+            val historyDestination = File(mDirectory, "history-$expectedName")
+            mMedia.save(prepared.file.uuid, Uri.fromFile(historyDestination))
             assertTrue(original.readBytes().contentEquals(historyDestination.readBytes()))
         }
     }
 
+    /** 保存内存草稿原图，结束编辑后拒绝迟到的选图结果。 */
     @Test
     fun inMemoryDraftSavesOriginalAndRejectsResultsAfterEditingEnds() = runBlocking {
-        val coordinator = MessageImageCoordinator(media, files) {}
+        val coordinator = MessageImageCoordinator(mMedia, mFiles) {}
         val original = fixture()
         coordinator.choose(editing = false)
         coordinator.handle(MessageImageAction.Picked(listOf(Uri.fromFile(original))))
         val uuid = coordinator.state.draft.single()
         // 新 ViewModel 不接纳原页面尚未交付的选择结果，也不恢复旧暂存。
-        val fresh = MessageImageCoordinator(media, files) {}
+        val fresh = MessageImageCoordinator(mMedia, mFiles) {}
         fresh.handle(MessageImageAction.Picked(listOf(Uri.fromFile(original))))
         assertTrue(fresh.state.draft.isEmpty())
         assertEquals(R.string.image_prepare_failed, fresh.state.errorResId)
@@ -784,7 +794,7 @@ class MultimodalImageIntegrationTest {
                 index = 0
             )
         )
-        val destination = File(directory, "saved-original.png")
+        val destination = File(mDirectory, "saved-original.png")
         coordinator.handle(MessageImageAction.SaveResult(Uri.fromFile(destination)))
         assertTrue(original.readBytes().contentEquals(destination.readBytes()))
         // 同一页面取消编辑后，迟到的选择结果不应污染未发送的草稿。
@@ -796,21 +806,22 @@ class MultimodalImageIntegrationTest {
         assertEquals(R.string.image_edit_ended, coordinator.state.errorResId)
         coordinator.releaseDrafts()
         assertTrue(
-            File(context.getDir("repository", Context.MODE_PRIVATE), "staging").listFiles()
+            File(mContext.getDir("repository", Context.MODE_PRIVATE), "staging").listFiles()
                 .orEmpty()
                 .isEmpty(),
         )
     }
 
+    /** 历史缓存淘汰和引用释放后，仍可查看草稿与编辑中的缩略图。 */
     @Test
     fun visibleDraftAndEditingThumbnailsSurviveHistoryEvictionAndReferenceRelease() = runBlocking {
-        val coordinator = MessageImageCoordinator(media, files) {}
+        val coordinator = MessageImageCoordinator(mMedia, mFiles) {}
         coordinator.choose(editing = false)
         coordinator.handle(MessageImageAction.Picked(listOf(Uri.fromFile(fixture()))))
         val draft = coordinator.state.draft.single()
-        val prepared = media.prepare("editing", Uri.fromFile(fixture()))
-        val saved = chat.createUserMessageWithImages(
-            sessionId,
+        val prepared = mMedia.prepare("editing", Uri.fromFile(fixture()))
+        val saved = mChat.createUserMessageWithImages(
+            mSessionId,
             "edit",
             listOf(MessageImageInput.Prepared(prepared))
         )
@@ -832,21 +843,22 @@ class MultimodalImageIntegrationTest {
         repeat(times = 80) { value -> coordinator.handle(MessageImageAction.Load("last-history-$value")) }
         assertFalse(coordinator.state.thumbnails.containsKey(editing))
         assertTrue(coordinator.state.thumbnails.size <= 64)
-        assertNotNull(files.getFileEntity(editing))
+        assertNotNull(mFiles.getFileEntity(editing))
         coordinator.handle(MessageImageAction.RegisterDisplay(editing))
         assertNotNull(coordinator.state.thumbnails[editing])
         coordinator.handle(MessageImageAction.ReleaseDisplay(editing))
         coordinator.releaseDrafts()
     }
 
+    /** 候选图片按可用、缺失和无效分别处理，保留可发送的附件。 */
     @Test
     fun candidatePreparationKeepsReadyImagesAndClassifiesMissingAndInvalidAttachments() =
         runBlocking {
-            val ready = media.prepare("ready", Uri.fromFile(fixture()))
-            val invalidFile = File(directory, "damaged").apply { writeText("not an image") }
-            val invalid = files.prepareFile("invalid", Uri.fromFile(invalidFile))
-            val saved = chat.createUserMessageWithImages(
-                sessionId = sessionId,
+            val ready = mMedia.prepare("ready", Uri.fromFile(fixture()))
+            val invalidFile = File(mDirectory, "damaged").apply { writeText("not an image") }
+            val invalid = mFiles.prepareFile("invalid", Uri.fromFile(invalidFile))
+            val saved = mChat.createUserMessageWithImages(
+                sessionId = mSessionId,
                 content = "",
                 images = listOf(
                     MessageImageInput.Prepared(ready),
@@ -860,7 +872,7 @@ class MultimodalImageIntegrationTest {
                 ),
             )
             // 每个附件的失败独立收集，未知程序错误不会在 Runtime 被 blanket catch 吞掉。
-            val candidates = media.prepareCandidates(listOf(snapshot))
+            val candidates = mMedia.prepareCandidates(listOf(snapshot))
             assertEquals(
                 listOf(ready.file.uuid),
                 candidates.references.getValue(saved.key.messageId).map { image -> image.uuid },
@@ -873,29 +885,31 @@ class MultimodalImageIntegrationTest {
                 listOf(ImageRequestFailure.InvalidImage, ImageRequestFailure.Missing),
                 failures.map { unavailablePromptImage -> unavailablePromptImage.failure },
             )
-            assertTrue(runCatching { media.references(listOf(snapshot)) }.exceptionOrNull() is ImageRequestException)
+            assertTrue(runCatching { mMedia.references(listOf(snapshot)) }.exceptionOrNull() is ImageRequestException)
         }
 
+    /** 准备候选图片时保留取消语义，避免误报附件缺失。 */
     @Test
     fun cancelledCandidatePreparationDoesNotTurnCancellationIntoMissingImage() = runBlocking {
-        val prepared = media.prepare("cancel", Uri.fromFile(fixture()))
-        val saved = chat.createUserMessageWithImages(
-            sessionId,
+        val prepared = mMedia.prepare("cancel", Uri.fromFile(fixture()))
+        val saved = mChat.createUserMessageWithImages(
+            mSessionId,
             "",
             listOf(MessageImageInput.Prepared(prepared))
         )
         val attempt = async(start = CoroutineStart.UNDISPATCHED) {
             currentCoroutineContext().cancel()
-            media.prepareCandidates(listOf(saved))
+            mMedia.prepareCandidates(listOf(saved))
         }
         assertTrue(runCatching { attempt.await() }.exceptionOrNull() is CancellationException)
-        assertEquals(1, media.references(listOf(saved)).getValue(saved.key.messageId).size)
+        assertEquals(1, mMedia.references(listOf(saved)).getValue(saved.key.messageId).size)
     }
 
+    /** 单聊和群聊摘要只校验所选消息前缀内的附件。 */
     @Test
     fun bothSummaryBuildersRejectOnlyMissingImagesWithinTheSelectedPrefix() = runBlocking {
-        val session = chat.getSessionById(sessionId)!!
-        val character = database.getCharacterDao().getCharacterById(session.characterId)!!
+        val session = mChat.getSessionById(mSessionId)!!
+        val character = mDatabase.getCharacterDao().getCharacterById(session.characterId)!!
         val provider = LLMProvider(
             name = "test",
             providerType = LLMProviderType.Custom,
@@ -907,7 +921,7 @@ class MultimodalImageIntegrationTest {
         val messages = (1L..3L).map { id ->
             ChatMessage(
                 id = id,
-                sessionId = sessionId,
+                sessionId = mSessionId,
                 createTime = id,
                 source = ChatMessage.Source.User,
                 content = "text",
@@ -996,15 +1010,16 @@ class MultimodalImageIntegrationTest {
         )
     }
 
+    /** 图片数量或请求体积超限时在发送前拒绝并释放临时文件。 */
     @Test
     fun requestByteAndImageCountLimitsRejectBeforeNetworkAndReleaseTemporaryFiles() = runBlocking {
-        val prepared = media.prepare("limits", Uri.fromFile(fixture()))
-        val saved = chat.createUserMessageWithImages(
-            sessionId,
+        val prepared = mMedia.prepare("limits", Uri.fromFile(fixture()))
+        val saved = mChat.createUserMessageWithImages(
+            mSessionId,
             "",
             listOf(MessageImageInput.Prepared(prepared))
         )
-        val reference = media
+        val reference = mMedia
             .references(listOf(saved))
             .getValue(saved.key.messageId)
             .single()
@@ -1035,7 +1050,7 @@ class MultimodalImageIntegrationTest {
                 codec.prepare(
                     payload,
                     LLMGenerationRequest(listOf(message)),
-                    media
+                    mMedia
                 )
             }.exceptionOrNull()
             assertTrue(failure is ImageRequestException)
@@ -1045,7 +1060,7 @@ class MultimodalImageIntegrationTest {
                 (failure as ImageRequestException).failure,
             )
             assertTrue(
-                File(context.cacheDir, "image-requests").listFiles()
+                File(mContext.cacheDir, "image-requests").listFiles()
                     .orEmpty()
                     .isEmpty(),
             )
@@ -1063,12 +1078,12 @@ class MultimodalImageIntegrationTest {
             val invalidProvider = provider.copy(protocol = protocol, baseUrl = "invalid-address")
             val invalidClient = LLMClientFactory(
                 mOkHttpClient = OkHttpClient(),
-                mLLMRequestLogRepository = logs,
-                mImageRuntime = media,
+                mLLMRequestLogRepository = mLogs,
+                mImageRuntime = mMedia,
             ).create(invalidProvider)
             assertTrue(runCatching { invalidClient.generate(request) }.exceptionOrNull() is IllegalArgumentException)
             assertTrue(
-                File(context.cacheDir, "image-requests").listFiles()
+                File(mContext.cacheDir, "image-requests").listFiles()
                     .orEmpty()
                     .isEmpty(),
             )
@@ -1076,13 +1091,14 @@ class MultimodalImageIntegrationTest {
                 invalidClient.streamGenerate(request).toList()
             }.exceptionOrNull() is IllegalArgumentException)
             assertTrue(
-                File(context.cacheDir, "image-requests").listFiles()
+                File(mContext.cacheDir, "image-requests").listFiles()
                     .orEmpty()
                     .isEmpty(),
             )
         }
     }
 
+    /** 拒绝损坏图片和动图后释放草稿文件。 */
     @Test
     fun invalidAndAnimatedImagesReleaseTheirDrafts() = runBlocking {
         // 伪扩展名与 GIF 动画不能作为第一帧悄悄发送。
@@ -1091,10 +1107,10 @@ class MultimodalImageIntegrationTest {
             "GIF89a".toByteArray() + ByteArray(40)
         )) {
             val original =
-                File(directory, UUID.randomUUID().toString() + ".png").apply { writeBytes(bytes) }
-            assertTrue(runCatching { media.prepare("invalid", Uri.fromFile(original)) }.isFailure)
+                File(mDirectory, UUID.randomUUID().toString() + ".png").apply { writeBytes(bytes) }
+            assertTrue(runCatching { mMedia.prepare("invalid", Uri.fromFile(original)) }.isFailure)
             assertTrue(
-                File(context.getDir("repository", Context.MODE_PRIVATE), "staging").listFiles()
+                File(mContext.getDir("repository", Context.MODE_PRIVATE), "staging").listFiles()
                     .orEmpty()
                     .isEmpty(),
             )
@@ -1108,7 +1124,7 @@ class MultimodalImageIntegrationTest {
             LLMGenerationRequest(messages = listOf(LLMMessage(LLMMessageRole.User, "text")))
         for (protocol in LLMProviderProtocol.entries) for (stream in listOf(false, true))
             for (enableDuringRequest in listOf(false, true)) {
-                logs.deleteAll()
+                mLogs.deleteAll()
                 AppModel.debugModeEnabled = false
                 val http = OkHttpClient.Builder().addInterceptor { chain ->
                     // 在请求已开始后切换偏好，检验流式记录器没有被懒创建或补录。
@@ -1127,7 +1143,7 @@ class MultimodalImageIntegrationTest {
                     name = "test", providerType = LLMProviderType.Custom, protocol = protocol,
                     baseUrl = "https://example.invalid", model = "test",
                 )
-                val client = LLMClientFactory(http, logs).create(provider)
+                val client = LLMClientFactory(http, mLogs).create(provider)
                 val content = if (stream) {
                     client.streamGenerate(request).toList().filterIsInstance<LLMStreamEvent.Delta>()
                         .joinToString("") { it.content }
@@ -1135,20 +1151,21 @@ class MultimodalImageIntegrationTest {
                 assertEquals("ok", content)
                 // 非流式正文无需额外采集，可在保存时开启；流式必须有完整的采集起点。
                 val expectedLogs = if (!stream && enableDuringRequest) 1 else 0
-                assertEquals(expectedLogs, logs.getLogOverviews(24, 50).size)
+                assertEquals(expectedLogs, mLogs.getLogOverviews(24, 50).size)
             }
     }
 
+    /** 验证各协议流式和非流式请求的图文编码，日志中不能保留图片字节。 */
     @Test
     fun allProtocolsWriteTextPureImageAndMixedImagesForBothModesWithoutLoggingBytes() =
         runBlocking {
-            val prepared = media.prepare("test", Uri.fromFile(fixture()))
-            val saved = chat.createUserMessageWithImages(
-                sessionId,
+            val prepared = mMedia.prepare("test", Uri.fromFile(fixture()))
+            val saved = mChat.createUserMessageWithImages(
+                mSessionId,
                 "",
                 listOf(MessageImageInput.Prepared(prepared))
             )
-            val reference = media
+            val reference = mMedia
                 .references(listOf(saved))
                 .getValue(saved.key.messageId)
                 .single()
@@ -1184,8 +1201,8 @@ class MultimodalImageIntegrationTest {
                     )
                     val client = LLMClientFactory(
                         mOkHttpClient = http,
-                        mLLMRequestLogRepository = logs,
-                        mImageRuntime = media,
+                        mLLMRequestLogRepository = mLogs,
+                        mImageRuntime = mMedia,
                     ).create(provider)
                     val blocks = (0 until count).flatMap { index ->
                         listOf(LLMContentBlock.Image(reference)) + if (count == 2) listOf(
@@ -1248,21 +1265,22 @@ class MultimodalImageIntegrationTest {
                                 .size
                                 .toLong(),
                         )
-                        val logId = logs.getLogOverviews(previewLength = 10, limit = 1)
+                        val logId = mLogs.getLogOverviews(previewLength = 10, limit = 1)
                             .single().id
-                        assertFalse(logs.getRequestJson(logId)!!.contains(encoded))
+                        assertFalse(mLogs.getRequestJson(logId)!!.contains(encoded))
                         assertTrue(
-                            logs.getRequestJson(logId)!!.contains("cannot be replayed directly")
+                            mLogs.getRequestJson(logId)!!.contains("cannot be replayed directly")
                         )
                     }
                     assertTrue(
-                        File(context.cacheDir, "image-requests").listFiles()
+                        File(mContext.cacheDir, "image-requests").listFiles()
                             .orEmpty()
                             .isEmpty(),
                     )
                 }
         }
 
+    /** 按方向和透明度生成受限尺寸的发送副本并保留原图。 */
     @Test
     fun exifOrientationsAndTransparencyUseBoundedSendVersionsAndPreserveOriginal() = runBlocking {
         for (orientation in 1..8) {
@@ -1272,28 +1290,28 @@ class MultimodalImageIntegrationTest {
                 saveAttributes()
             }
             val bytes = original.readBytes()
-            val prepared = media.prepare("test", Uri.fromFile(original))
-            val saved = chat.createUserMessageWithImages(
-                sessionId,
+            val prepared = mMedia.prepare("test", Uri.fromFile(original))
+            val saved = mChat.createUserMessageWithImages(
+                mSessionId,
                 "",
                 listOf(MessageImageInput.Prepared(prepared))
             )
-            val ref = media
+            val ref = mMedia
                 .references(listOf(saved))
                 .getValue(saved.key.messageId)
                 .single()
             assertEquals(if (orientation in 5..8) 160 else 320, ref.width)
             assertEquals(if (orientation in 5..8) 320 else 160, ref.height)
-            assertTrue(files.withFileLease(ref.uuid) { file ->
+            assertTrue(mFiles.withFileLease(ref.uuid) { file ->
                 file.readBytes().contentEquals(bytes)
             })
         }
         // 透明 PNG 保持 Alpha；解码不是简单把扩展名当 MIME。
-        val png = media.prepare("test", Uri.fromFile(fixture()))
-        val preview = media.load(png.file.uuid, png)!!
+        val png = mMedia.prepare("test", Uri.fromFile(fixture()))
+        val preview = mMedia.load(png.file.uuid, png)!!
         assertTrue(Color.alpha(preview.getPixel(0, 0)) in 120..135)
         preview.recycle()
-        files.releasePrepared(png)
+        mFiles.releasePrepared(png)
     }
 
     @Test
@@ -1309,13 +1327,13 @@ class MultimodalImageIntegrationTest {
 
     private suspend fun verifyIdleSocket(protocol: LLMProviderProtocol, path: String) =
         coroutineScope {
-            val prepared = media.prepare("responses", Uri.fromFile(fixture()))
-            val saved = chat.createUserMessageWithImages(
-                sessionId,
+            val prepared = mMedia.prepare("responses", Uri.fromFile(fixture()))
+            val saved = mChat.createUserMessageWithImages(
+                mSessionId,
                 "",
                 listOf(MessageImageInput.Prepared(prepared))
             )
-            val reference = media
+            val reference = mMedia
                 .references(listOf(saved))
                 .getValue(saved.key.messageId)
                 .single()
@@ -1343,8 +1361,8 @@ class MultimodalImageIntegrationTest {
                     )
                     val client = LLMClientFactory(
                         mOkHttpClient = OkHttpClient(),
-                        mLLMRequestLogRepository = logs,
-                        mImageRuntime = media,
+                        mLLMRequestLogRepository = mLogs,
+                        mImageRuntime = mMedia,
                     ).create(provider)
                     val connected = CompletableDeferred<Unit>()
                     val events = mutableListOf<LLMStreamEvent>()
@@ -1364,13 +1382,13 @@ class MultimodalImageIntegrationTest {
                             !cancel,
                             events.any { event -> event is LLMStreamEvent.Finished })
                         assertTrue(
-                            File(context.cacheDir, "image-requests").listFiles()
+                            File(mContext.cacheDir, "image-requests").listFiles()
                                 .orEmpty()
                                 .isEmpty(),
                         )
                         assertEquals(
                             1,
-                            media.references(listOf(saved)).getValue(saved.key.messageId).size
+                            mMedia.references(listOf(saved)).getValue(saved.key.messageId).size
                         )
                     } finally {
                         job.cancelAndJoin()
@@ -1379,32 +1397,34 @@ class MultimodalImageIntegrationTest {
             }
         }
 
+    /** 移除附件后旧引用不能发送，旧输入快照也不能再提交摘要。 */
     @Test
     fun missingFilesAndConcurrentImageEditsRejectRequestsAndSummaryCommit() = runBlocking {
-        val prepared = media.prepare("test", Uri.fromFile(fixture()))
-        val saved = chat.createUserMessageWithImages(
-            sessionId,
+        val prepared = mMedia.prepare("test", Uri.fromFile(fixture()))
+        val saved = mChat.createUserMessageWithImages(
+            mSessionId,
             "old",
             listOf(MessageImageInput.Prepared(prepared))
         )
-        val snapshot = chat.getSummaryInputSnapshot(sessionId, listOf(saved.key.messageId))
-        val reference = media
+        val snapshot = mChat.getSummaryInputSnapshot(mSessionId, listOf(saved.key.messageId))
+        val reference = mMedia
             .references(listOf(saved))
             .getValue(saved.key.messageId)
             .single()
-        chat.editMessageWithImages(sessionId, saved.key.messageId, "edited", emptyList())
+        // 模拟取得摘要快照和发送引用后，用户在另一处移除了原附件。
+        mChat.editMessageWithImages(mSessionId, saved.key.messageId, "edited", emptyList())
         assertNotNull(
             runCatching {
-                chat.saveSummary(
-                    sessionId = sessionId,
+                mChat.saveSummary(
+                    sessionId = mSessionId,
                     content = "stale",
                     coveredMessageId = saved.key.messageId,
                     expectedSnapshot = snapshot,
                 )
             }.exceptionOrNull(),
         )
-        assertNotNull(runCatching { media.withSendFile(reference) { file -> file.length() } }.exceptionOrNull())
-        assertEquals(null, chat.getLatestSummary(sessionId))
+        assertNotNull(runCatching { mMedia.withSendFile(reference) { file -> file.length() } }.exceptionOrNull())
+        assertEquals(null, mChat.getLatestSummary(mSessionId))
     }
 
     private fun response(protocol: LLMProviderProtocol, stream: Boolean): String = when (protocol) {

@@ -29,35 +29,38 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class GroupChatRepositorySummaryTest {
-    private lateinit var database: AppDatabase
-    private lateinit var repository: GroupChatRepository
-    private var sessionId: Long = 0L
+    private lateinit var mDatabase: AppDatabase
+    private lateinit var mRepository: GroupChatRepository
+    private var mSessionId: Long = 0L
 
+    /** 为群聊摘要、消息和剧情状态创建独立会话。 */
     @Before
     fun setUp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).withTestPersonas()
-            .allowMainThreadQueries()
-            .build()
-        repository = GroupChatRepository(
-            mAppDatabase = database,
-            mMemory = MemoryRepository(database),
-            mPersonas = UserPersonaRepository(database, FileRepository(context, database)),
+        mDatabase =
+            Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).withTestPersonas()
+                .allowMainThreadQueries()
+                .build()
+        mRepository = GroupChatRepository(
+            mAppDatabase = mDatabase,
+            mMemory = MemoryRepository(mDatabase),
+            mPersonas = UserPersonaRepository(mDatabase, FileRepository(context, mDatabase)),
             mGson = Gson(),
             mImages = MessageImageRepository(
-                mDatabase = database,
+                mDatabase = mDatabase,
                 mFiles = FileRepository(
                     mContext = context,
-                    mAppDatabase = database,
+                    mAppDatabase = mDatabase,
                 ),
             ),
             mScenes = SceneStateRepository(
-                database,
-                AgentRunRepository(database, BuiltinToolRegistrations.catalog.defaultToolIds)
+                mDatabase,
+                AgentRunRepository(mDatabase, BuiltinToolRegistrations.catalog.defaultToolIds)
             ),
         )
-        sessionId = runBlocking {
-            database.getGroupChatSessionDao().insertOrReplace(
+        // 先落库取得真实会话主键，让摘要覆盖边界与消息归属指向同一会话。
+        mSessionId = runBlocking {
+            mDatabase.getGroupChatSessionDao().insertOrReplace(
                 data = GroupChatSession(
                     title = "Test group",
                     createTime = 1L,
@@ -69,17 +72,18 @@ class GroupChatRepositorySummaryTest {
         }
     }
 
+    /** 关闭当前用例的群聊内存库。 */
     @After
     fun tearDown() {
-        database.close()
+        mDatabase.close()
     }
 
     /** 本批次后续发言仍需读取触发消息，摘要窗口须在它之前结束。 */
     @Test
     fun contextSummaryKeepsTheTriggerForLaterSpeakersInTheBatch() = runBlocking {
         val earlier = (1L..3L).map { time ->
-            repository.createMessage(
-                sessionId = sessionId,
+            mRepository.createMessage(
+                sessionId = mSessionId,
                 source = GroupChatMessage.Source.User,
                 content = "history-$time",
                 speakerCharacterId = null,
@@ -87,8 +91,8 @@ class GroupChatRepositorySummaryTest {
                 createTime = time,
             )
         }
-        val trigger = repository.createMessage(
-            sessionId = sessionId,
+        val trigger = mRepository.createMessage(
+            sessionId = mSessionId,
             source = GroupChatMessage.Source.User,
             content = "Current question",
             speakerCharacterId = null,
@@ -96,27 +100,32 @@ class GroupChatRepositorySummaryTest {
             createTime = 5L,
         )
         // 较晚插入的消息即使时间戳更早，也不能推进覆盖边界越过本批次触发消息。
-        val firstReply = repository.createMessage(
-            sessionId = sessionId,
+        val firstReply = mRepository.createMessage(
+            sessionId = mSessionId,
             source = GroupChatMessage.Source.Character,
             content = "First reply",
             speakerCharacterId = 1L,
             speakerNameSnapshot = "First",
             createTime = 4L,
         )
-        assertTrue(repository.hasPreReplySummaryCandidates(sessionId, protectedMessageId = trigger))
+        assertTrue(
+            mRepository.hasPreReplySummaryCandidates(
+                mSessionId,
+                protectedMessageId = trigger
+            )
+        )
         for (mode in SummaryMode.entries) {
             val request = requireNotNull(
-                repository.getGroupChatSummaryData(
-                    sessionId = sessionId,
+                mRepository.getGroupChatSummaryData(
+                    sessionId = mSessionId,
                     mode = mode,
                     protectedMessageId = trigger,
                 )
             )
             assertEquals(earlier, request.data.messages.map { it.id })
             val limited = requireNotNull(
-                repository.getGroupChatSummaryData(
-                    sessionId = sessionId,
+                mRepository.getGroupChatSummaryData(
+                    sessionId = mSessionId,
                     mode = mode,
                     maxCandidateMessages = 2,
                     protectedMessageId = trigger,
@@ -128,16 +137,16 @@ class GroupChatRepositorySummaryTest {
         }
 
         // 即时应用记忆后，重新构建后续发言的上下文仍能取到触发原文。
-        repository.saveSummary(sessionId, "Earlier discussion", earlier.last())
+        mRepository.saveSummary(mSessionId, "Earlier discussion", earlier.last())
         assertFalse(
-            repository.hasPreReplySummaryCandidates(
-                sessionId,
+            mRepository.hasPreReplySummaryCandidates(
+                mSessionId,
                 protectedMessageId = trigger
             )
         )
         val next = requireNotNull(
-            repository.getGroupChatPromptData(
-                sessionId = sessionId,
+            mRepository.getGroupChatPromptData(
+                sessionId = mSessionId,
                 maxHistoryMessages = 2,
                 protectedUserMessageId = trigger,
             )
@@ -150,8 +159,8 @@ class GroupChatRepositorySummaryTest {
     @Test
     fun draftHistoryAndRestoreOnlyPersistTheSelectedMemoryOnSave() = runBlocking {
         val ids = (1..6).map { index ->
-            repository.createMessage(
-                sessionId,
+            mRepository.createMessage(
+                mSessionId,
                 GroupChatMessage.Source.User,
                 "message-$index",
                 null,
@@ -159,13 +168,13 @@ class GroupChatRepositorySummaryTest {
                 createTime = index.toLong()
             )
         }
-        repository.saveSummary(sessionId, "A", ids[1])
-        val baseline = repository.getGroupChatData(sessionId)?.summary.toSummaryVersion()
+        mRepository.saveSummary(mSessionId, "A", ids[1])
+        val baseline = mRepository.getGroupChatData(mSessionId)?.summary.toSummaryVersion()
         var editor = SummaryEditorState(saved = baseline, latestMessageId = ids.last())
         // 当前表单的配置与草稿摘要共同参与请求，不提前改变数据库。
         val first = requireNotNull(
-            repository.getGroupChatSummaryData(
-                sessionId,
+            mRepository.getGroupChatSummaryData(
+                mSessionId,
                 maxCandidateMessages = 2,
                 manual = true,
                 draft = editor.toGenerationContext(),
@@ -177,11 +186,11 @@ class GroupChatRepositorySummaryTest {
         assertEquals("A", first.data.summary?.content)
         assertEquals(ids.subList(2, 4), first.data.messages.map { it.id })
         val firstInput =
-            repository.getSummaryInputSnapshot(sessionId, first.data.messages.map { it.id })
+            mRepository.getSummaryInputSnapshot(mSessionId, first.data.messages.map { it.id })
         editor = editor.generated("B", ids[3], firstInput, first.draftBase?.sources.orEmpty())
         val second = requireNotNull(
-            repository.getGroupChatSummaryData(
-                sessionId,
+            mRepository.getGroupChatSummaryData(
+                mSessionId,
                 manual = true,
                 draft = editor.toGenerationContext()
             )
@@ -189,13 +198,13 @@ class GroupChatRepositorySummaryTest {
         assertEquals("B", second.data.summary?.content)
         assertEquals(ids.takeLast(2), second.data.messages.map { it.id })
         val secondInput =
-            repository.getSummaryInputSnapshot(sessionId, second.data.messages.map { it.id })
+            mRepository.getSummaryInputSnapshot(mSessionId, second.data.messages.map { it.id })
                 .withDependency(second.draftBase?.inputSnapshot)
         editor = editor.generated("C", ids.last(), secondInput, second.draftBase?.sources.orEmpty())
         for (mode in SummaryMode.entries) {
             val rerun = requireNotNull(
-                repository.getGroupChatSummaryData(
-                    sessionId,
+                mRepository.getGroupChatSummaryData(
+                    mSessionId,
                     manual = true,
                     mode = mode,
                     draft = editor.toGenerationContext()
@@ -205,24 +214,24 @@ class GroupChatRepositorySummaryTest {
             assertEquals(ids.last(), rerun.summaryToUpdate?.coveredMessageId)
             assertEquals(ids.last(), rerun.data.messages.last().id)
         }
-        assertEquals(baseline, repository.getGroupChatData(sessionId)?.summary.toSummaryVersion())
-        assertEquals("Alice", repository.getSessionById(sessionId)?.userName)
+        assertEquals(baseline, mRepository.getGroupChatData(mSessionId)?.summary.toSummaryVersion())
+        assertEquals("Alice", mRepository.getSessionById(mSessionId)?.userName)
         editor = requireNotNull(editor.copy(text = "D").restoreLocal())
-        repository.saveSettings(sessionId, editor.toCommit()) { it.copy(title = "Saved group") }
-        val saved = repository.getGroupChatData(sessionId)?.summary.toSummaryVersion()
+        mRepository.saveSettings(mSessionId, editor.toCommit()) { it.copy(title = "Saved group") }
+        val saved = mRepository.getGroupChatData(mSessionId)?.summary.toSummaryVersion()
         assertEquals("C", saved.content)
         assertEquals(ids.last(), saved.coveredMessageId)
         val savedMiddle =
-            requireNotNull(repository.getPreviousSummary(sessionId, requireNotNull(saved.id)))
+            requireNotNull(mRepository.getPreviousSummary(mSessionId, requireNotNull(saved.id)))
         assertEquals("B", savedMiddle.content)
         assertEquals(ids[3], savedMiddle.coveredMessageId)
         assertEquals(
             baseline,
-            repository.getPreviousSummary(sessionId, requireNotNull(savedMiddle.id))
+            mRepository.getPreviousSummary(mSessionId, requireNotNull(savedMiddle.id))
         )
         val replay = requireNotNull(
-            repository.getGroupChatSummaryData(
-                sessionId = sessionId,
+            mRepository.getGroupChatSummaryData(
+                sessionId = mSessionId,
                 maxCandidateMessages = 2,
                 manual = true,
                 draft = SummaryEditorState(
@@ -236,27 +245,27 @@ class GroupChatRepositorySummaryTest {
         assertEquals(false, replay.hasMoreCandidateMessages)
         // 恢复先只读；提交后旧稿仍保留，清空后全部消息重新进入上下文。
         val restored = SummaryEditorState(saved = saved).restorePersisted(baseline)
-        assertEquals(saved, repository.getGroupChatData(sessionId)?.summary.toSummaryVersion())
-        repository.saveSettings(sessionId, restored.toCommit()) { it }
-        val restoredSaved = repository.getGroupChatData(sessionId)?.summary.toSummaryVersion()
+        assertEquals(saved, mRepository.getGroupChatData(mSessionId)?.summary.toSummaryVersion())
+        mRepository.saveSettings(mSessionId, restored.toCommit()) { it }
+        val restoredSaved = mRepository.getGroupChatData(mSessionId)?.summary.toSummaryVersion()
         assertEquals(ids[1], restoredSaved.coveredMessageId)
         assertEquals(
             "C",
-            repository.getPreviousSummary(sessionId, requireNotNull(restoredSaved.id))?.content
+            mRepository.getPreviousSummary(mSessionId, requireNotNull(restoredSaved.id))?.content
         )
-        repository.saveSettings(
-            sessionId,
+        mRepository.saveSettings(
+            mSessionId,
             SummaryEditorState(saved = restoredSaved).copy(text = "").toCommit()
         ) { it }
-        assertEquals(ids, repository.getMessagesAfterLatestSummary(sessionId).map { it.id })
+        assertEquals(ids, mRepository.getMessagesAfterLatestSummary(mSessionId).map { it.id })
     }
 
     /** 群聊后续草稿仍依赖前轮消息，外部修改使保存失败并回滚所有设置。 */
     @Test
     fun settingsSaveRejectsChangedEarlierInputAndExternalSummary() = runBlocking {
         val ids = (1..4).map { index ->
-            repository.createMessage(
-                sessionId,
+            mRepository.createMessage(
+                mSessionId,
                 GroupChatMessage.Source.User,
                 "message-$index",
                 null,
@@ -264,99 +273,104 @@ class GroupChatRepositorySummaryTest {
                 createTime = index.toLong()
             )
         }
-        repository.saveSummary(sessionId, "A", ids.first())
-        val saved = repository.getGroupChatData(sessionId)?.summary.toSummaryVersion()
-        val firstInput = repository.getSummaryInputSnapshot(sessionId, listOf(ids[1]))
-        val secondInput = repository.getSummaryInputSnapshot(sessionId, listOf(ids[2]))
+        mRepository.saveSummary(mSessionId, "A", ids.first())
+        val saved = mRepository.getGroupChatData(mSessionId)?.summary.toSummaryVersion()
+        val firstInput = mRepository.getSummaryInputSnapshot(mSessionId, listOf(ids[1]))
+        val secondInput = mRepository.getSummaryInputSnapshot(mSessionId, listOf(ids[2]))
         val editor =
             SummaryEditorState(saved = saved)
                 .generated("B", ids[1], firstInput, listOf(saved))
                 .generated("C", ids[2], secondInput, listOf(saved))
         // 修改未被已保存摘要覆盖的原文，保留同一摘要基线以验证跨轮依赖校验。
-        repository.updateMessageContent(ids[1], "edited earlier input")
+        mRepository.editMessageWithImages(
+            mSessionId,
+            ids[1],
+            "edited earlier input",
+            images = emptyList()
+        )
         val result = runCatching {
-            repository.saveSettings(
-                sessionId,
+            mRepository.saveSettings(
+                mSessionId,
                 editor.toCommit()
             ) { it.copy(title = "Must roll back") }
         }
         assertTrue(result.exceptionOrNull() is IllegalArgumentException)
-        assertEquals("Test group", repository.getSessionById(sessionId)?.title)
-        assertEquals(saved, repository.getGroupChatData(sessionId)?.summary.toSummaryVersion())
-        repository.saveSummary(sessionId, "External", ids.last())
+        assertEquals("Test group", mRepository.getSessionById(mSessionId)?.title)
+        assertEquals(saved, mRepository.getGroupChatData(mSessionId)?.summary.toSummaryVersion())
+        mRepository.saveSummary(mSessionId, "External", ids.last())
         val stale = SummaryEditorState(saved = saved).copy(text = "Stale edit")
         assertTrue(runCatching {
-            repository.getGroupChatSummaryData(
-                sessionId,
+            mRepository.getGroupChatSummaryData(
+                mSessionId,
                 manual = true,
                 draft = stale.toGenerationContext()
             )
         }.isFailure)
         assertTrue(runCatching {
-            repository.saveSettings(
-                sessionId,
+            mRepository.saveSettings(
+                mSessionId,
                 stale.toCommit()
             ) { it }
         }.isFailure)
-        assertEquals("External", repository.getGroupChatData(sessionId)?.summary?.content)
+        assertEquals("External", mRepository.getGroupChatData(mSessionId)?.summary?.content)
     }
 
     /** 历史重生成不能覆盖等待期间的追加发言，写入失败时摘要也应一起回滚。 */
     @Test
     fun historicalRegenerationRejectsStaleTailAndRollsBackFailedWrites(): Unit = runBlocking {
-        val id = repository.createMessage(
-            sessionId = sessionId,
+        val id = mRepository.createMessage(
+            sessionId = mSessionId,
             source = GroupChatMessage.Source.Character,
             content = "original",
             speakerCharacterId = 1L,
             speakerNameSnapshot = "Alice",
         )
-        val original = requireNotNull(repository.getMessageById(id))
-        val version = requireNotNull(repository.regenerationVersion(original))
+        val original = requireNotNull(mRepository.getMessageById(id))
+        val version = requireNotNull(mRepository.regenerationVersion(original))
         // 即使目标气泡没有变化，也必须识别请求开始后新增的消息。
-        val later = repository.createMessage(
-            sessionId = sessionId,
+        val later = mRepository.createMessage(
+            sessionId = mSessionId,
             source = GroupChatMessage.Source.User,
             content = "new",
             speakerCharacterId = null,
             speakerNameSnapshot = "User",
         )
         val stale = runCatching {
-            repository.commitRegeneration(original, version) { truncate -> truncate() }
+            mRepository.commitRegeneration(original, version) { truncate -> truncate() }
         }
         assertTrue(stale.exceptionOrNull() is IllegalStateException)
-        assertEquals("new", repository.getMessageById(later)?.content)
+        assertEquals("new", mRepository.getMessageById(later)?.content)
 
         // 模拟已执行截断、新回复尚未写入时失败，验证事务回滚整段历史和覆盖它的摘要。
-        repository.saveSummary(sessionId, "saved", later)
-        val current = requireNotNull(repository.regenerationVersion(original))
+        mRepository.saveSummary(mSessionId, "saved", later)
+        val current = requireNotNull(mRepository.regenerationVersion(original))
         val failed = runCatching {
-            repository.commitRegeneration(original, current) { truncate ->
+            mRepository.commitRegeneration(original, current) { truncate ->
                 truncate()
                 error("Aborted write")
             }
         }
         assertEquals("Aborted write", failed.exceptionOrNull()?.message)
-        assertEquals(original, repository.getMessageById(id))
-        assertEquals("new", repository.getMessageById(later)?.content)
-        assertEquals("saved", repository.getGroupChatData(sessionId)?.summary?.content)
+        assertEquals(original, mRepository.getMessageById(id))
+        assertEquals("new", mRepository.getMessageById(later)?.content)
+        assertEquals("saved", mRepository.getGroupChatData(mSessionId)?.summary?.content)
     }
 
     /** 世界书快照写入失败时，普通回复与末条重生成均不能留下半次提交。 */
     @Test
     fun worldInfoFailureRollsBackBothGroupReplyPaths() = runBlocking {
-        val id = repository.createMessage(
-            sessionId = sessionId,
+        val id = mRepository.createMessage(
+            sessionId = mSessionId,
             source = GroupChatMessage.Source.Character,
             content = "",
             speakerCharacterId = 1L,
             speakerNameSnapshot = "Alice",
         )
-        val before = requireNotNull(repository.getSessionById(sessionId)).worldInfoStateJson
+        val before = requireNotNull(mRepository.getSessionById(mSessionId)).worldInfoStateJson
         val accepted = """{"step":1}"""
         val rejected = """{"step":2}"""
         // 只在本用例的内存库中拒绝指定快照，确保异常发生在正文写入之后。
-        database.openHelper.writableDatabase.execSQL(
+        mDatabase.openHelper.writableDatabase.execSQL(
             """
             CREATE TRIGGER reject_snapshot BEFORE UPDATE OF worldInfoStateJson ON group_chat_sessions
             WHEN NEW.worldInfoStateJson = '$rejected'
@@ -364,129 +378,132 @@ class GroupChatRepositorySummaryTest {
             """.trimIndent()
         )
         val failedWrite = runCatching {
-            repository.finishPlaceholder(
+            mRepository.finishPlaceholder(
                 id = id, content = "First", scripts = emptyList(), worldInfoStateJson = rejected,
             )
         }
         assertTrue(failedWrite.exceptionOrNull() is SQLiteException)
-        assertEquals("", repository.getMessageById(id)?.content)
-        assertEquals(before, repository.getSessionById(sessionId)?.worldInfoStateJson)
+        assertEquals("", mRepository.getMessageById(id)?.content)
+        assertEquals(before, mRepository.getSessionById(mSessionId)?.worldInfoStateJson)
 
         // 成功写入后再次制造冲突，旧正文、旧摘要和旧快照应一起保留。
         val original = requireNotNull(
-            repository.finishPlaceholder(
+            mRepository.finishPlaceholder(
                 id = id, content = "First", scripts = emptyList(), worldInfoStateJson = accepted,
             )
         )
-        repository.saveSummary(sessionId, "First summary", id)
+        mRepository.saveSummary(mSessionId, "First summary", id)
         val failedReplacement = runCatching {
-            repository.replaceLatestReply(
+            mRepository.replaceLatestReply(
                 original = original,
                 content = "Second",
                 worldInfoStateJson = rejected
             )
         }
         assertTrue(failedReplacement.exceptionOrNull() is SQLiteException)
-        assertEquals(original, repository.getMessageById(id))
-        assertEquals(accepted, repository.getSessionById(sessionId)?.worldInfoStateJson)
-        assertEquals("First summary", repository.getGroupChatData(sessionId)?.summary?.content)
+        assertEquals(original, mRepository.getMessageById(id))
+        assertEquals(accepted, mRepository.getSessionById(mSessionId)?.worldInfoStateJson)
+        assertEquals("First summary", mRepository.getGroupChatData(mSessionId)?.summary?.content)
     }
 
     /** 重生成使用替换前的历史，失败或旧请求迟到时不能覆盖用户已编辑的回复。 */
     @Test
     fun regenerateLatestKeepsOriginalUntilCommitAndRejectsStaleResults() = runBlocking {
-        val user = repository.createMessage(
-            sessionId,
+        val user = mRepository.createMessage(
+            mSessionId,
             GroupChatMessage.Source.User,
             "question",
             null,
             "User"
         )
-        val reply = repository.createMessage(
-            sessionId,
+        val reply = mRepository.createMessage(
+            mSessionId,
             GroupChatMessage.Source.Character,
             "original",
             1L,
             "Alice"
         )
-        val original = requireNotNull(repository.getMessageById(reply))
-        repository.saveSummary(sessionId, "summary of original reply", reply)
+        val original = requireNotNull(mRepository.getMessageById(reply))
+        mRepository.saveSummary(mSessionId, "summary of original reply", reply)
 
         // 准备模型请求时排除原回复及其摘要，原正文依然可读。
         val prompt = requireNotNull(
-            repository.getGroupChatPromptData(
-                sessionId = sessionId, maxHistoryMessages = 1, replacingReply = original,
+            mRepository.getGroupChatPromptData(
+                sessionId = mSessionId, maxHistoryMessages = 1, replacingReply = original,
             )
         )
         assertEquals(listOf(user), prompt.data.messages.map { it.id })
         assertEquals(1, prompt.totalMessageCount)
         assertEquals(null, prompt.data.summary)
         // 清空过的摘要应继续保持空白，不能因旧快照覆盖了更多消息而重新生效。
-        repository.saveSummary(sessionId, "old memory", user)
-        repository.updateCurrentSummary(sessionId, "")
+        mRepository.saveSummary(mSessionId, "old memory", user)
+        mRepository.updateCurrentSummary(mSessionId, "")
         val cleared = requireNotNull(
-            repository.getGroupChatPromptData(
-                sessionId = sessionId, maxHistoryMessages = 1, replacingReply = original,
+            mRepository.getGroupChatPromptData(
+                sessionId = mSessionId, maxHistoryMessages = 1, replacingReply = original,
             )
         )
         assertEquals("", cleared.data.summary?.content)
-        assertFalse(repository.replaceLatestReply(original, ""))
-        assertEquals("original", repository.getMessageById(reply)?.content)
+        assertFalse(mRepository.replaceLatestReply(original, ""))
+        assertEquals("original", mRepository.getMessageById(reply)?.content)
 
         // 只允许完整结果写回到同一条消息，迟到的旧结果不能覆盖新正文或后续消息。
-        assertTrue(repository.replaceLatestReply(original, "new reply"))
-        assertFalse(repository.replaceLatestReply(original, "late result"))
-        val updated = requireNotNull(repository.getMessageById(reply))
-        repository.createMessage(
-            sessionId,
+        assertTrue(mRepository.replaceLatestReply(original, "new reply"))
+        assertFalse(mRepository.replaceLatestReply(original, "late result"))
+        val updated = requireNotNull(mRepository.getMessageById(reply))
+        mRepository.createMessage(
+            mSessionId,
             GroupChatMessage.Source.User,
             "next question",
             null,
             "User"
         )
-        assertFalse(repository.replaceLatestReply(updated, "another late result"))
-        assertEquals("new reply", repository.getMessageById(reply)?.content)
-        assertEquals("", repository.getGroupChatData(sessionId)?.summary?.content)
+        assertFalse(mRepository.replaceLatestReply(updated, "another late result"))
+        assertEquals("new reply", mRepository.getMessageById(reply)?.content)
+        assertEquals("", mRepository.getGroupChatData(mSessionId)?.summary?.content)
     }
 
+    /** 核对不同摘要模式的消息窗口与已保存摘要的回退边界。 */
     @Test
     fun rawAndClassicKeepIndependentWindowRulesAndSummaryRollback() = runBlocking {
         val ids = (1..6).map { index ->
-            repository.createMessage(
-                sessionId = sessionId, source = GroupChatMessage.Source.User,
+            mRepository.createMessage(
+                sessionId = mSessionId, source = GroupChatMessage.Source.User,
                 content = "message-$index", speakerCharacterId = null,
                 speakerNameSnapshot = "Alice", createTime = index.toLong(),
             )
         }
-        repository.saveSummary(sessionId, "existing memory", ids[1])
+        mRepository.saveSummary(mSessionId, "existing memory", ids[1])
         // 模式只影响读取的窗口，尚未生成正文时原有覆盖位置必须保持不变。
-        val raw = repository.getGroupChatSummaryData(
-            sessionId = sessionId, maxCandidateMessages = 2, mode = SummaryMode.Raw,
+        val raw = mRepository.getGroupChatSummaryData(
+            sessionId = mSessionId, maxCandidateMessages = 2, mode = SummaryMode.Raw,
         )!!.data
-        val classic = repository.getGroupChatSummaryData(
-            sessionId = sessionId, maxCandidateMessages = 2, mode = SummaryMode.Classic,
+        val classic = mRepository.getGroupChatSummaryData(
+            sessionId = mSessionId, maxCandidateMessages = 2, mode = SummaryMode.Classic,
         )!!.data
         assertEquals(ids.subList(2, 4), raw.messages.map { it.id })
         assertEquals(ids.takeLast(3), classic.messages.map { it.id })
-        assertEquals(ids[1], repository.getGroupChatData(sessionId)?.summary?.coveredMessageId)
-        val snapshot = repository.getSummaryInputSnapshot(sessionId, classic.messages.map { it.id })
+        assertEquals(ids[1], mRepository.getGroupChatData(mSessionId)?.summary?.coveredMessageId)
+        val snapshot =
+            mRepository.getSummaryInputSnapshot(mSessionId, classic.messages.map { it.id })
         // Classic 成功后推进近期边界，同时保留旧摘要快照用于回滚。
-        repository.saveSummary(
-            sessionId = sessionId, content = "recent context memory",
+        mRepository.saveSummary(
+            sessionId = mSessionId, content = "recent context memory",
             coveredMessageId = classic.messages.dropLast(1).last().id,
             expectedSnapshot = snapshot,
         )
-        assertEquals(ids[4], repository.getGroupChatData(sessionId)?.summary?.coveredMessageId)
-        assertEquals(1, repository.getUnsummarizedMessageCount(sessionId))
-        assertTrue(repository.restorePreviousSummary(sessionId))
-        assertEquals(ids[1], repository.getGroupChatData(sessionId)?.summary?.coveredMessageId)
+        assertEquals(ids[4], mRepository.getGroupChatData(mSessionId)?.summary?.coveredMessageId)
+        assertEquals(1, mRepository.getUnsummarizedMessageCount(mSessionId))
+        assertTrue(mRepository.restorePreviousSummary(mSessionId))
+        assertEquals(ids[1], mRepository.getGroupChatData(mSessionId)?.summary?.coveredMessageId)
     }
 
+    /** 清空摘要后所有消息重新进入待摘要历史。 */
     @Test
     fun clearingSummaryRestoresAllMessagesToUnsummarizedHistory() = runBlocking {
         val messageIds = (1..3).map { index ->
-            repository.createMessage(
-                sessionId = sessionId,
+            mRepository.createMessage(
+                sessionId = mSessionId,
                 source = if (index % 2 == 0) {
                     GroupChatMessage.Source.Character
                 } else {
@@ -498,48 +515,51 @@ class GroupChatRepositorySummaryTest {
                 createTime = index.toLong(),
             )
         }
-        repository.saveSummary(
-            sessionId = sessionId,
+        mRepository.saveSummary(
+            sessionId = mSessionId,
             content = "summary-through-3",
             coveredMessageId = messageIds.last(),
         )
-        assertTrue(repository.getMessagesAfterLatestSummary(sessionId).isEmpty())
+        assertTrue(mRepository.getMessagesAfterLatestSummary(mSessionId).isEmpty())
 
-        repository.updateCurrentSummary(sessionId = sessionId, content = "", createTime = 100L)
+        // 清空内容也应重置覆盖边界，否则后续自动摘要会漏掉此前的消息。
+        mRepository.updateCurrentSummary(sessionId = mSessionId, content = "", createTime = 100L)
 
-        val dataAfterClear = repository.getGroupChatData(sessionId)
+        val dataAfterClear = mRepository.getGroupChatData(mSessionId)
             ?: error("Group chat should exist")
         assertEquals("", dataAfterClear.summary?.content)
         assertEquals(0L, dataAfterClear.summary?.coveredMessageId)
         assertEquals(
             listOf("message-1", "message-2", "message-3"),
-            repository.getMessagesAfterLatestSummary(sessionId).map { message -> message.content },
+            mRepository.getMessagesAfterLatestSummary(mSessionId)
+                .map { message -> message.content },
         )
 
-        repository.updateCurrentSummary(
-            sessionId = sessionId,
+        mRepository.updateCurrentSummary(
+            sessionId = mSessionId,
             content = "manual-summary",
             createTime = 101L
         )
 
-        val dataAfterManualSummary = repository.getGroupChatData(sessionId)
+        val dataAfterManualSummary = mRepository.getGroupChatData(mSessionId)
             ?: error("Group chat should exist")
         assertEquals("manual-summary", dataAfterManualSummary.summary?.content)
         assertEquals(messageIds.last(), dataAfterManualSummary.summary?.coveredMessageId)
-        assertTrue(repository.getMessagesAfterLatestSummary(sessionId).isEmpty())
+        assertTrue(mRepository.getMessagesAfterLatestSummary(mSessionId).isEmpty())
 
-        assertTrue(repository.restorePreviousSummary(sessionId))
-        val dataAfterRestore = repository.getGroupChatData(sessionId)
+        assertTrue(mRepository.restorePreviousSummary(mSessionId))
+        val dataAfterRestore = mRepository.getGroupChatData(mSessionId)
             ?: error("Group chat should exist")
         assertEquals("", dataAfterRestore.summary?.content)
         assertEquals(0L, dataAfterRestore.summary?.coveredMessageId)
     }
 
+    /** 群聊提示词截取最近消息时仍保留历史总数。 */
     @Test
     fun promptDataUsesLatestWindowAndKeepsFullMessageCount() = runBlocking {
         val messageIds = (1..5).map { index ->
-            repository.createMessage(
-                sessionId = sessionId,
+            mRepository.createMessage(
+                sessionId = mSessionId,
                 source = GroupChatMessage.Source.User,
                 content = "message-$index",
                 speakerCharacterId = null,
@@ -548,8 +568,8 @@ class GroupChatRepositorySummaryTest {
             )
         }
 
-        val limited = repository.getGroupChatPromptData(
-            sessionId = sessionId,
+        val limited = mRepository.getGroupChatPromptData(
+            sessionId = mSessionId,
             maxHistoryMessages = 2,
         ) ?: error("Group chat should exist")
         assertEquals(
@@ -558,28 +578,30 @@ class GroupChatRepositorySummaryTest {
         )
         assertEquals(5, limited.totalMessageCount)
 
-        val unlimited = repository.getGroupChatPromptData(
-            sessionId = sessionId,
+        val unlimited = mRepository.getGroupChatPromptData(
+            sessionId = mSessionId,
             maxHistoryMessages = 0,
         ) ?: error("Group chat should exist")
         assertEquals(5, unlimited.data.messages.size)
         assertEquals(5, unlimited.totalMessageCount)
 
-        repository.saveSummary(sessionId, "memory through 5", messageIds.last())
+        // 续写需要末条原文，即使该消息已经被摘要覆盖。
+        mRepository.saveSummary(mSessionId, "memory through 5", messageIds.last())
         val continuation = requireNotNull(
-            repository.getGroupChatPromptData(
-                sessionId = sessionId, maxHistoryMessages = 2, keepLatestMessage = true,
+            mRepository.getGroupChatPromptData(
+                sessionId = mSessionId, maxHistoryMessages = 2, keepLatestMessage = true,
             )
         )
         assertEquals("memory through 5", continuation.data.summary?.content)
         assertEquals(listOf(messageIds.last()), continuation.data.messages.map { it.id })
     }
 
+    /** 根据最近用户发言之后的角色消息确定已发言成员与末位角色。 */
     @Test
     fun speakerSelectionDataMatchesFullHistorySemantics() = runBlocking {
-        val session = repository.getSessionById(sessionId)
+        val session = mRepository.getSessionById(mSessionId)
             ?: error("Group chat should exist")
-        repository.updateSession(
+        mRepository.updateSession(
             session = session.copy(activationStrategy = GroupChatSession.ActivationStrategy.Pooled),
         )
         val messages = listOf(
@@ -591,8 +613,8 @@ class GroupChatRepositorySummaryTest {
         )
         messages.forEachIndexed { index, (source, speakerId, speakerName) ->
             val messageNumber = index + 1
-            repository.createMessage(
-                sessionId = sessionId,
+            mRepository.createMessage(
+                sessionId = mSessionId,
                 source = source,
                 content = "message-$messageNumber",
                 speakerCharacterId = speakerId,
@@ -601,7 +623,8 @@ class GroupChatRepositorySummaryTest {
             )
         }
 
-        val selectionData = repository.getSpeakerSelectionData(sessionId)
+        // 系统消息不参与角色轮次，也不能取代最近的有效发言。
+        val selectionData = mRepository.getSpeakerSelectionData(mSessionId)
             ?: error("Group chat should exist")
 
         assertEquals(setOf(1L, 2L), selectionData.spokenCharacterIdsSinceLastUserMessage)
@@ -609,11 +632,12 @@ class GroupChatRepositorySummaryTest {
         assertEquals("message-5", selectionData.latestNonSystemContent)
     }
 
+    /** 原始模式自动摘要从最早的可用群聊消息开始并保留末条消息。 */
     @Test
     fun rawAutomaticSummaryKeepsOnlyTheOldestEligibleGroupMessages() = runBlocking {
         val ids = (1..5).map { index ->
-            repository.createMessage(
-                sessionId = sessionId,
+            mRepository.createMessage(
+                sessionId = mSessionId,
                 source = GroupChatMessage.Source.User,
                 content = "message-$index",
                 speakerCharacterId = null,
@@ -622,8 +646,8 @@ class GroupChatRepositorySummaryTest {
             )
         }
 
-        val limited = repository.getGroupChatSummaryData(
-            sessionId = sessionId,
+        val limited = mRepository.getGroupChatSummaryData(
+            sessionId = mSessionId,
             maxCandidateMessages = 2,
         ) ?: error("Group chat should exist")
         assertEquals(
@@ -631,10 +655,10 @@ class GroupChatRepositorySummaryTest {
             limited.data.messages.map { message -> message.content },
         )
         assertTrue(limited.hasMoreCandidateMessages)
-        assertEquals(5, repository.getUnsummarizedMessageCount(sessionId))
+        assertEquals(5, mRepository.getUnsummarizedMessageCount(mSessionId))
 
-        val expanded = repository.getGroupChatSummaryData(
-            sessionId = sessionId,
+        val expanded = mRepository.getGroupChatSummaryData(
+            sessionId = mSessionId,
             maxCandidateMessages = 10,
         ) ?: error("Group chat should exist")
         assertEquals(
@@ -644,10 +668,10 @@ class GroupChatRepositorySummaryTest {
         assertFalse(expanded.hasMoreCandidateMessages)
 
         // 只剩末条时手动摘要仍有素材，自动摘要无需启动。
-        repository.saveSummary(sessionId, "memory through 4", ids[3])
-        val automatic = requireNotNull(repository.getGroupChatSummaryData(sessionId))
+        mRepository.saveSummary(mSessionId, "memory through 4", ids[3])
+        val automatic = requireNotNull(mRepository.getGroupChatSummaryData(mSessionId))
         assertTrue(automatic.data.messages.isEmpty())
-        val manual = requireNotNull(repository.getGroupChatSummaryData(sessionId, manual = true))
+        val manual = requireNotNull(mRepository.getGroupChatSummaryData(mSessionId, manual = true))
         assertEquals(listOf(ids.last()), manual.data.messages.map { it.id })
         assertEquals(null, manual.summaryToUpdate)
     }
@@ -656,8 +680,8 @@ class GroupChatRepositorySummaryTest {
     @Test
     fun resummarizingReusesPreviousMemoryAndPreservesTheNewSnapshot() = runBlocking {
         val ids = (1..20).map { index ->
-            repository.createMessage(
-                sessionId = sessionId,
+            mRepository.createMessage(
+                sessionId = mSessionId,
                 source = GroupChatMessage.Source.User,
                 content = "message-$index",
                 speakerCharacterId = null,
@@ -665,60 +689,60 @@ class GroupChatRepositorySummaryTest {
                 createTime = index.toLong(),
             )
         }
-        val firstId = repository.saveSummary(sessionId, "memory through 10", ids[9])
+        val firstId = mRepository.saveSummary(mSessionId, "memory through 10", ids[9])
         for (mode in SummaryMode.entries) {
             // 读取推进到末尾前后的按钮状态，历史分页不能改变动作。
             assertFalse(
                 requireNotNull(
-                    repository.getGroupChatPageData(
-                        sessionId,
+                    mRepository.getGroupChatPageData(
+                        mSessionId,
                         pageSize = 2
                     )
                 ).canResummarize
             )
             val initial = requireNotNull(
-                repository.getGroupChatSummaryData(
-                    sessionId = sessionId, maxCandidateMessages = 10, mode = mode, manual = true,
+                mRepository.getGroupChatSummaryData(
+                    sessionId = mSessionId, maxCandidateMessages = 10, mode = mode, manual = true,
                 )
             )
             assertEquals(firstId, initial.data.summary?.id)
             assertEquals(ids.last(), initial.data.messages.last().id)
-            val currentId = repository.saveSummary(sessionId, "memory through 20", ids.last())
+            val currentId = mRepository.saveSummary(mSessionId, "memory through 20", ids.last())
             assertTrue(
                 requireNotNull(
-                    repository.getGroupChatPageData(
-                        sessionId = sessionId, pageSize = 2, anchorMessageId = ids.first(),
+                    mRepository.getGroupChatPageData(
+                        sessionId = mSessionId, pageSize = 2, anchorMessageId = ids.first(),
                     )
                 ).canResummarize
             )
 
             // 重新摘要原地替换当前快照，其他设置的保存不应补写一条旧草稿。
             val rerun = requireNotNull(
-                repository.getGroupChatSummaryData(
-                    sessionId = sessionId, maxCandidateMessages = 10, mode = mode, manual = true,
+                mRepository.getGroupChatSummaryData(
+                    sessionId = mSessionId, maxCandidateMessages = 10, mode = mode, manual = true,
                 )
             )
             assertEquals(initial.data, rerun.data)
             assertEquals(currentId, rerun.summaryToUpdate?.id)
             val snapshot =
-                repository.getSummaryInputSnapshot(sessionId, rerun.data.messages.map { it.id })
-            val updatedId = repository.saveSummary(
-                sessionId = sessionId,
+                mRepository.getSummaryInputSnapshot(mSessionId, rerun.data.messages.map { it.id })
+            val updatedId = mRepository.saveSummary(
+                sessionId = mSessionId,
                 content = "new memory through 20",
                 coveredMessageId = ids.last(),
                 summaryIdToUpdate = rerun.summaryToUpdate?.id,
                 expectedSnapshot = snapshot,
             )
             assertEquals(currentId, updatedId)
-            repository.saveSettings(sessionId = sessionId, summary = null) { session ->
+            mRepository.saveSettings(sessionId = mSessionId, summary = null) { session ->
                 session.copy(title = "Renamed group")
             }
             assertEquals(
                 "new memory through 20",
-                repository.getGroupChatData(sessionId)?.summary?.content
+                mRepository.getGroupChatData(mSessionId)?.summary?.content
             )
-            assertTrue(repository.restorePreviousSummary(sessionId))
-            assertEquals(firstId, repository.getGroupChatData(sessionId)?.summary?.id)
+            assertTrue(mRepository.restorePreviousSummary(mSessionId))
+            assertEquals(firstId, mRepository.getGroupChatData(mSessionId)?.summary?.id)
         }
     }
 
@@ -726,8 +750,8 @@ class GroupChatRepositorySummaryTest {
     @Test
     fun groupPromptDataUsesSummaryOverrideWithoutPersisting() = runBlocking {
         val ids = (1..4).map { index ->
-            repository.createMessage(
-                sessionId = sessionId,
+            mRepository.createMessage(
+                sessionId = mSessionId,
                 source = GroupChatMessage.Source.User,
                 content = "group-message-$index",
                 speakerCharacterId = null,
@@ -735,11 +759,12 @@ class GroupChatRepositorySummaryTest {
                 createTime = index.toLong(),
             )
         }
-        repository.saveSummary(sessionId, "Persisted group summary", ids[0])
+        mRepository.saveSummary(mSessionId, "Persisted group summary", ids[0])
 
+        // 候选摘要只改变本次提示词的可见历史，持久化覆盖位置应保持原样。
         val overridden = requireNotNull(
-            repository.getGroupChatPromptData(
-                sessionId = sessionId,
+            mRepository.getGroupChatPromptData(
+                sessionId = mSessionId,
                 maxHistoryMessages = 10,
                 protectedUserMessageId = ids[3],
                 summaryOverride = SummaryVersion(
@@ -755,8 +780,8 @@ class GroupChatRepositorySummaryTest {
         assertEquals(4, overridden.totalMessageCount)
         assertEquals(
             "Persisted group summary",
-            repository.getGroupChatData(sessionId)?.summary?.content,
+            mRepository.getGroupChatData(mSessionId)?.summary?.content,
         )
-        assertEquals(ids[0], repository.getGroupChatData(sessionId)?.summary?.coveredMessageId)
+        assertEquals(ids[0], mRepository.getGroupChatData(mSessionId)?.summary?.coveredMessageId)
     }
 }

@@ -80,7 +80,7 @@ class ChatRuntimeRecoveryTest {
     /** 库内仍为空占位时恢复页面，已流出的正文不能清空，结束后仍能回到空闲状态。 */
     @Test
     fun groupResumePreservesStreamingTextAndEventuallyFinishes(): Unit = runBlocking {
-        PausedModelServer(streaming = true).use { server ->
+        PausedModelServer(mStreaming = true).use { server ->
             withProvider(server) {
                 val id = createGroup()
                 withModel(::GroupChatViewModel) { vm ->
@@ -125,7 +125,7 @@ class ChatRuntimeRecoveryTest {
     /** 群聊摘要期间排队的设置操作不能替换弹窗或写库，取消后表单继续可编辑。 */
     @Test
     fun groupSummaryBlocksQueuedDialogsAndMemberMutationsUntilCancelled(): Unit = runBlocking {
-        PausedModelServer(streaming = false).use { server ->
+        PausedModelServer(mStreaming = false).use { server ->
             withProvider(server) {
                 val id = createGroup()
                 mGroups.createMessage(
@@ -177,7 +177,7 @@ class ChatRuntimeRecoveryTest {
     /** 单聊摘要也必须保留专用取消入口，快速连续设置操作不能抢占模态状态。 */
     @Test
     fun singleSummaryBlocksQueuedLorebookActionsUntilCancelled(): Unit = runBlocking {
-        PausedModelServer(streaming = false).use { server ->
+        PausedModelServer(mStreaming = false).use { server ->
             withProvider(server) {
                 val id = mChats.createSessionWithFirstMessage(
                     characterId = mCharacterIds.first(), title = "Summary fixture", userNote = "",
@@ -264,7 +264,7 @@ class ChatRuntimeRecoveryTest {
     }
 
     /** 在收到请求或首个 SSE 增量后暂停，测试显式允许时才提交最终响应。 */
-    private class PausedModelServer(private val streaming: Boolean) : AutoCloseable {
+    private class PausedModelServer(private val mStreaming: Boolean) : AutoCloseable {
         private val mServer = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         private val mReceived = CountDownLatch(1)
         private val mRelease = CountDownLatch(1)
@@ -312,7 +312,7 @@ class ChatRuntimeRecoveryTest {
                         }
                 input.skip(headers.getValue("content-length").toLong())
                 val output = socket.getOutputStream()
-                if (streaming) {
+                if (mStreaming) {
                     output.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
                     output.write("data: {\"choices\":[{\"delta\":{\"content\":\"Partial\"}}]}\n\n".toByteArray())
                     output.flush()
@@ -320,7 +320,7 @@ class ChatRuntimeRecoveryTest {
                 mReceived.countDown()
                 // 摘要用例在等待期间取消；流式用例显式放行完整的结束标记。
                 check(mRelease.await(15, TimeUnit.SECONDS)) { "Fixture response was not released" }
-                if (streaming) {
+                if (mStreaming) {
                     output.write("data: {\"choices\":[{\"delta\":{\"content\":\" reply\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".toByteArray())
                 }
             }

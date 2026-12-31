@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.libs.agent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.gson.JsonArray
@@ -13,6 +14,7 @@ import java.math.BigInteger
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -899,12 +901,14 @@ class AgentRuntimeIntegrationTest {
         val original =
             mChats.createMessage(mConversation.id, ChatMessage.Source.Char, "The lantern went out.")
         val scenes = get<SceneStateRepository>()
-        scenes.applyAgentProposal(
-            mConversation,
-            0,
-            listOf(SceneStateChange(listOf("location"), JsonPrimitive("out"))),
-            original
-        )
+        mDatabase.withTransaction {
+            scenes.applyAgentProposal(
+                mConversation,
+                0,
+                listOf(SceneStateChange(listOf("location"), JsonPrimitive("out"))),
+                original
+            )
+        }
         repeat(2) { attempt ->
             AgentHttpServer { index, _ ->
                 AgentHttpServer.Reply(
@@ -1104,15 +1108,18 @@ class AgentRuntimeIntegrationTest {
         }
     }
 
+    /** 从剧情前缀取得修订号，修正无效物品后沿用同一修订提交。 */
     @Test
     fun scenePrefixSupportsDirectRevisionAndInvalidInventoryCanBeCorrected(): Unit = runBlocking {
         val scenes = get<SceneStateRepository>()
-        scenes.applyAgentProposal(
-            mConversation,
-            0,
-            listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
-            0
-        )
+        mDatabase.withTransaction {
+            scenes.applyAgentProposal(
+                mConversation,
+                0,
+                listOf(SceneStateChange(listOf("location"), JsonPrimitive("gate"))),
+                0
+            )
+        }
         val state = scenes.get(mConversation)
         val evidence = "The lantern glows."
         AgentHttpServer { index, _ ->
@@ -3615,7 +3622,7 @@ class AgentRuntimeIntegrationTest {
     /** 通过真实的本地请求覆盖 MCP 调用确认、策略放行和工具定义核准。 */
     @Test
     fun mcpCallsFollowActiveConfirmationPolicyAndToolAuthorization(): Unit = runBlocking {
-        val methods = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val methods = CopyOnWriteArrayList<String>()
         var description = "Read the map"
         val picture = Base64.getEncoder().encodeToString(fixturePicture())
         ToolFixtureServer { request ->
@@ -5278,7 +5285,7 @@ class AgentRuntimeIntegrationTest {
             assertEquals("Partial path", partial.content)
 
             // 历史版本变化后应在模型派发之前拒绝重试，保留用户的编辑。
-            mGroups.updateMessageContent(partial.id, "Edited path")
+            mGroups.editMessageWithImages(group.id, partial.id, "Edited path", images = emptyList())
             val error = runCatching {
                 mManager.startConversation(group) { mManager.retryReply(group, failure.retry) }
                     .await()
