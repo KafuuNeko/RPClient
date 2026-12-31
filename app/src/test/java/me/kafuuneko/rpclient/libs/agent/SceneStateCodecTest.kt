@@ -5,14 +5,19 @@ import com.google.gson.JsonPrimitive
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateCodec
+import me.kafuuneko.rpclient.libs.agent.model.ToolErrorCode
+import me.kafuuneko.rpclient.libs.agent.model.ToolPreparationException
 import me.kafuuneko.rpclient.libs.agent.tool.ToolInputParser
+import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.scene.ScenePreviewState
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCodec
 import me.kafuuneko.rpclient.libs.prompt.tool.SceneToolPrompts
 import me.kafuuneko.rpclient.utils.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证剧情增量不能把受约束的固定域退化为任意整段 JSON。 */
@@ -36,6 +41,96 @@ class SceneStateCodecTest {
         // 两个固定域都应消失，自定义字段中的同名文本必须保留。
         val initial = """{"location":"gate","time":"dawn"}"""
         assertEquals("""{"custom":{"note":"null"}}""", SceneStateCodec.apply(initial, changes))
+    }
+
+    /** 经过真实工具参数和增量校验，保留完整批次后只需修正错误的首段。 */
+    @Test
+    fun invalidSceneRootIdentifiesTheChangeAndAllowsFullRetry() {
+        val batch = """
+            {"changes":[
+                {"path":["location"],"value":"gate"},
+                {"path":["story_time"],"value":"noon"},
+                {"path":["presentCharacters"],"value":["A","B"]},
+                {"path":["goals","leave"],"value":{"title":"Escape"}},
+                {"path":["inventory","lamp"],"value":{"name":"Lamp"}}
+            ]}
+        """.trimIndent()
+        // 模型收到的提示经过协议截断后仍须包含精确下标、合法键和整批重试指引。
+        val error = assertThrows(ToolPreparationException::class.java) { applyBatch(batch) }
+        assertEquals(ToolErrorCode.INVALID_SCENE_CHANGE, error.code)
+        val result = ToolResultCodec.encode(ToolResult.RecoverableError(error.code, error.hint))
+        val hint = result["hint"].asString
+        assertTrue(hint.startsWith("changes[1].path[0]"))
+        assertTrue(hint.contains("time"))
+        assertTrue(hint.contains("full batch"))
+        assertFalse(hint.contains("story_time"))
+        assertFalse(hint.contains("noon"))
+
+        // 使用合法键重试，原批次中的物品与任务也必须一并保存。
+        val state = AgentJson.parse(applyBatch(batch.replace("story_time", "time"))).asJsonObject
+        assertEquals("noon", state["time"].asString)
+        assertEquals("Lamp", state["inventory"].asJsonObject["lamp"].asJsonObject["name"].asString)
+        assertEquals("Escape", state["goals"].asJsonObject["leave"].asJsonObject["title"].asString)
+    }
+
+    /** 按整批最终状态校验，支持拆分创建记录并定位同一域内的具体错误。 */
+    @Test
+    fun recordFailurePointsToTheOffendingEditWithoutExposingKeys() {
+        val batch = """
+            {"changes":[
+                {"path":["inventory","private-key","quantity"],"value":-1},
+                {"path":["inventory","private-key","name"],"value":"Lamp"},
+                {"path":["inventory","other"],"value":{"name":"Key"}}
+            ]}
+        """.trimIndent()
+        val error = assertThrows(ToolPreparationException::class.java) { applyBatch(batch) }
+        val hint = requireNotNull(error.hint)
+        assertTrue(hint.startsWith("changes[0]"))
+        assertTrue(hint.contains("inventory"))
+        assertTrue(hint.contains("quantity"))
+        assertFalse(hint.contains("private-key"))
+        assertTrue(applyBatch(batch.replace("-1", "1")).contains("Lamp"))
+    }
+
+    /** 同时指定两种编码、无效编码和不完整记录都要给出可修正的位置。 */
+    @Test
+    fun malformedValuesReturnIndexedErrors() {
+        val cases = mapOf(
+            """{"path":["time"],"value":"noon","value_json":"null"}""" to ".value_json",
+            """{"path":["time"],"value_json":"{broken"}""" to ".value_json",
+            """{"path":["inventory","lamp","quantity"],"value":1}""" to "name",
+            """{"path":["goals","quest"],"value":{"status":"active"}}""" to "title",
+            """{"path":["presentCharacters"],"value":"A"}""" to "array",
+        )
+        cases.forEach { (change, expected) ->
+            val error = assertThrows(ToolPreparationException::class.java) {
+                applyBatch("""{"changes":[{"path":["location"],"value":"gate"},$change]}""")
+            }
+            assertEquals(ToolErrorCode.INVALID_SCENE_CHANGE, error.code)
+            assertTrue(error.hint.orEmpty().startsWith("changes[1]"))
+            assertTrue(error.hint.orEmpty().contains(expected))
+        }
+    }
+
+    /** 删除时同样拒绝错误字段，固定域的约束不能误伤自定义路径。 */
+    @Test
+    fun missingParentsDoNotHideInvalidDeletionPaths() {
+        val error = assertThrows(ToolPreparationException::class.java) {
+            applyBatch("""{"changes":[{"path":["inventory","lamp","count"]}]}""")
+        }
+        assertTrue(error.hint.orEmpty().startsWith("changes[0].path[2]"))
+        assertTrue(error.hint.orEmpty().contains("quantity"))
+        assertEquals("{}", applyBatch("""{"changes":[{"path":["inventory","lamp","quantity"]}]}"""))
+        assertEquals(
+            """{"custom":{"lamp":{"count":1}}}""",
+            applyBatch("""{"changes":[{"path":["custom","lamp","count"],"value":1}]}""")
+        )
+    }
+
+    private fun applyBatch(raw: String): String {
+        val input = ToolInputParser.parse(raw, SceneToolPrompts.UpdateSceneState.parameters)
+        val changes = LocalProposalCodec.parseSceneChanges(input.getAsJsonArray("changes"))
+        return SceneStateCodec.apply("{}", changes)
     }
 
     /** 删除不存在的父路径不创建空组，不放宽标量穿越限制或跳过后续变更。 */

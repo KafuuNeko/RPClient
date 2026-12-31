@@ -31,7 +31,10 @@ class ReadMemoryTool(config: EffectiveToolConfig, private val mMemory: MemoryWri
             mMemory.memoryView(context).firstOrNull { it.proposalId == proposalId }
         } else {
             val target = parseMemoryRefOrNull(arguments)
-                ?: return ToolResult.RecoverableError(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+                ?: return ToolResult.RecoverableError(
+                    ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                    "Provide table and memoryId together, or proposalId for a staged memory."
+                )
             mMemory.memoryView(context).firstOrNull { it.ref == target }
         } ?: return ToolResult.RecoverableError(ToolErrorCode.MEMORY_NOT_VISIBLE)
         // 按固定字符窗口分页返回正文，并附带当前提案与状态标记。

@@ -244,12 +244,14 @@ Use tool_search if available to load missing tools. Use ask_user if available wh
 """.trimLineBreaks()
 
 private val DEFAULT_AGENT_PROACTIVE_SCENE_STATE = """
-Before replying, compare the scene state with established events and changes this reply will enact. If empty, initialize only known details. Use update_scene_state to stage material changes to location, story time, present characters, relationships, attributes, inventory, goals or other ongoing conditions.
+Before replying, check the scene against established events and changes this reply will enact. If empty, initialize only known details.
+Use update_scene_state for material changes. Use these exact path roots only: location, time, presentCharacters, relationships, attributes, inventory, goals, custom. Use ["time"] for in-story time.
 Batch changed fields in one call when possible. Skip unchanged fields. Never invent values, assume user choices or record plans as completed events. Keep bookkeeping out of the dialogue.
 """.trimLineBreaks()
 
 private val DEFAULT_AGENT_PROACTIVE_MEMORY = """
-Before replying, check for lasting facts, preferences, promises, relationship changes, key events or clues worth remembering. Use upsert_memory for new or corrected facts without waiting for a request. Check available memories for duplicates and update existing entries when possible.
+Before replying, check for lasting information worth remembering. Use upsert_memory without waiting for a request. Check available memories for duplicates first.
+Supply body and one exact kind: fact, event, preference, promise, relationship or clue. For corrections, include the existing memoryId, table and revision as expectedRevision.
 Keep each fact concise and supported. Respect visibility and keep private knowledge private. Skip small talk, temporary scene details and speculation. If nothing lasting changed, skip the write. Keep bookkeeping out of the dialogue.
 """.trimLineBreaks()
 
@@ -259,7 +261,7 @@ Do not request more tools or claim that unfinished actions succeeded. State rele
 """.trimLineBreaks()
 
 private val DEFAULT_AGENT_TOOL_ERROR_GUIDANCE = """
-The preceding tool result reports an error. Correct invalid arguments only when the cause is clear.
+The preceding tool result reports an error. Correct invalid arguments only when the cause is clear. For a rejected update_scene_state batch, fix the indicated change and resend the full batch.
 Do not repeat identical failing requests, broaden access, invent a result or retry an action with unknown outcome.
 """.trimLineBreaks()
 

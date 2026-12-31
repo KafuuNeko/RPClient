@@ -109,7 +109,10 @@ class SceneStateService(
         val state = scene(context)
         val expectedRevision = requestedRevision ?: state.revision
         if (state.revision != expectedRevision) {
-            throw ToolPreparationException(ToolErrorCode.SCENE_REVISION_CONFLICT)
+            throw ToolPreparationException(
+                ToolErrorCode.SCENE_REVISION_CONFLICT,
+                "expectedRevision is stale. Check get_scene_state and reapply only changes still needed."
+            )
         }
         val edits = try {
             LocalProposalCodec.parseSceneChanges(arguments.getAsJsonArray("changes"))
@@ -186,7 +189,7 @@ class SceneStateService(
 
     companion object {
         private const val SCENE_CHANGE_HINT =
-            "Check location/time strings, presentCharacters names, relationships, inventory {name, quantity?, owner?, equipped?, notes?}, goals {title, status?, notes?} and nesting limits."
+            "Check the resulting scene size and nesting limits. No changes were applied."
         const val OPERATION = SCENE_UPDATE_OPERATION
     }
 }

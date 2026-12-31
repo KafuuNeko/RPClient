@@ -33,6 +33,60 @@ import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.MemoryRepository
 import me.kafuuneko.rpclient.utils.jsonObject
 
+private const val REVISION_HINT =
+    "expectedRevision is stale. Read the current revision and check that the correction is still needed."
+
+/**
+ * 识别新建与更新的参数组合，禁止把残缺的更新请求降级为新建。
+ * @param conversation 当前会话决定可写的记忆表。
+ * @param operation 获取工具授权的记忆操作。
+ * @param id 显式传入的记忆主键。
+ * @param table 目标表名。
+ * @param revision 预期修订号。
+ * @return 已有记录的引用，新建时为空。
+ */
+internal fun memoryWriteTarget(
+    conversation: ConversationRef,
+    operation: MemoryOperation,
+    id: Long?,
+    table: String?,
+    revision: Long?,
+): MemoryRef? {
+    // 现有记录只能根据完整身份修改，不推断缺少的表名或修订号。
+    if (operation != MemoryOperation.Upsert || id != null) {
+        if (id == null || table == null || revision == null) {
+            throw ToolPreparationException(
+                ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY,
+                "Provide memoryId, table and expectedRevision together. Use revision from search_memory as expectedRevision."
+            )
+        }
+        return memoryRefOrNull(id, table)
+            ?: throw ToolPreparationException(ToolErrorCode.MEMORY_NOT_VISIBLE)
+    }
+
+    // 新建时沿用当前会话范围，禁止跨表或把非零版本当作初始状态。
+    val expectedTable = when (conversation) {
+        is ConversationRef.Single -> MemoryTable.Chat.name
+        is ConversationRef.Group -> MemoryTable.Group.name
+    }
+    if (table != null && table != expectedTable) {
+        val code = if (table == MemoryTable.Character.name) {
+            ToolErrorCode.INHERITED_MEMORY_READ_ONLY
+        } else ToolErrorCode.INVALID_MEMORY_TABLE
+        throw ToolPreparationException(
+            code,
+            "Omit table for a new memory. Only the current conversation is writable."
+        )
+    }
+    if (revision != null && revision != 0L) {
+        throw ToolPreparationException(
+            ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY,
+            "expectedRevision requires memoryId and table for an update. Omit all three for a new memory."
+        )
+    }
+    return null
+}
+
 /**
  * 记忆写入领域服务，负责规划、预览与提升确认。
  * - 不持有当前调用状态，不自行开启跨网络或检查点 IO 的事务。
@@ -169,7 +223,10 @@ class MemoryWriteService(
             val text = arguments["body"]?.takeUnless { it.isJsonNull }?.asString.orEmpty()
             // 提前拦截纯空白或超长正文，避免拖到最终回复提交事务中触发领域校验失败回滚。
             if (text.isBlank() || text.length > MemoryWriteValidator.MAX_BODY_LENGTH) {
-                throw ToolPreparationException(ToolErrorCode.INVALID_TOOL_ARGUMENTS)
+                throw ToolPreparationException(
+                    ToolErrorCode.INVALID_TOOL_ARGUMENTS,
+                    "body must contain nonblank memory text within the length limit."
+                )
             }
             text
         } else {
@@ -188,16 +245,13 @@ class MemoryWriteService(
         val id = arguments.longArgument("memoryId")
         val table = arguments["table"]?.takeUnless { it.isJsonNull }?.asString
         val revision = arguments.longArgument("expectedRevision")
-        val target = if (operation == MemoryOperation.Upsert && id == null) {
-            validateNewMemoryIdentity(context, table, revision)
-            null
-        } else {
-            if (id == null || table == null || revision == null) {
-                throw ToolPreparationException(ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY)
-            }
-            memoryRefOrNull(id, table)
-                ?: throw ToolPreparationException(ToolErrorCode.MEMORY_NOT_VISIBLE)
-        }
+        val target = memoryWriteTarget(
+            conversation = context.token.conversation,
+            operation = operation,
+            id = id,
+            table = table,
+            revision = revision,
+        )
         // 新建时允许的冗余表名和零版本不进入持久化提案。
         return ParsedMemoryRequest(
             target = target,
@@ -208,38 +262,6 @@ class MemoryWriteService(
             sourceMessageId = arguments.longArgument("sourceMessageId") ?: 0L,
             evidenceQuote = arguments["evidence"]?.takeUnless { it.isJsonNull }?.asString.orEmpty(),
         )
-    }
-
-    /**
-     * 新建时允许模型回传当前会话表名和初始版本，拒绝跨表引用或孤立的非零版本。
-     * @param context 提供当前会话类型的授权上下文。
-     * @param table 调用方显式提供的目标表。
-     * @param revision 调用方声明的预期修订。
-     * @throws ToolPreparationException 目标表或修订不符合新建规则。
-     */
-    private fun validateNewMemoryIdentity(
-        context: ToolExecutionContext,
-        table: String?,
-        revision: Long?,
-    ) {
-        // 区分只读角色表与跨会话表错误，避免模型误将继承表当作新建目标。
-        val expectedTable = when (context.token.conversation) {
-            is ConversationRef.Single -> MemoryTable.Chat.name
-            is ConversationRef.Group -> MemoryTable.Group.name
-        }
-        if (table != null && table != expectedTable) {
-            throw ToolPreparationException(
-                if (table == MemoryTable.Character.name) {
-                    ToolErrorCode.INHERITED_MEMORY_READ_ONLY
-                } else {
-                    ToolErrorCode.INVALID_MEMORY_TABLE
-                }
-            )
-        }
-        // 新建条目仅接受缺省或 0 版本，拒绝孤立的非零预期修订号。
-        if (revision != null && revision != 0L) {
-            throw ToolPreparationException(ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY)
-        }
     }
 
     /**
@@ -269,11 +291,14 @@ class MemoryWriteService(
         // 本轮开始后才保存的保留修订可能与先前读到的回滚预估版本同号。
         val limit = context.token.rollbackRevisionLimit
         if (limit != null && rollbackSource != null && rollbackSource.source.retainedRevisionId > limit) {
-            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
+            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT, REVISION_HINT)
         }
         val dependsOn = resolveParentProposalId(target, visible, proposals)
         // 目标记忆必须存在于当前可见集，防止跨会话主键越权。
-        if (visible == null) throw ToolPreparationException(ToolErrorCode.MEMORY_NOT_VISIBLE)
+        if (visible == null) throw ToolPreparationException(
+            ToolErrorCode.MEMORY_NOT_VISIBLE,
+            "Check table and memoryId against a visible search_memory result. Do not guess IDs."
+        )
         if (visible.status != MemoryStatus.Active) {
             throw ToolPreparationException(ToolErrorCode.MEMORY_PENDING_INVALIDATION)
         }
@@ -282,7 +307,7 @@ class MemoryWriteService(
         }
         // 连续提案使用叠加视图的版本；已提交来源不能越过尚未发生的前序变更。
         if (visible.revision != revision) {
-            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
+            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT, REVISION_HINT)
         }
         return ExistingTargetResolution(
             visible = visible,
@@ -309,7 +334,7 @@ class MemoryWriteService(
             proposal !is MemoryProposal.Promote && proposal.target == target
         } ?: return null
         if (visible?.proposalId != parent.proposalId) {
-            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT)
+            throw ToolPreparationException(ToolErrorCode.MEMORY_REVISION_CONFLICT, REVISION_HINT)
         }
         return parent.proposalId
     }

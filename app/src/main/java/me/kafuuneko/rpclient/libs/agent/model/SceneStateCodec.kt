@@ -16,42 +16,47 @@ object SceneStateCodec {
     private val mDomains = setOf(
         "location",
         "time",
+        "presentCharacters",
+        "relationships",
         "attributes",
         "inventory",
         "goals",
         "custom",
-        "presentCharacters",
-        "relationships"
     )
 
-    /**
-     * 校验并规范化快照，备份恢复与运行写入使用相同约束。
-     *
-     * @param raw 变更前的剧情状态 JSON。
-     * @return 已规范化的剧情状态 JSON。
-     */
-    fun normalize(raw: String): String {
+    internal val domainNames = mDomains.joinToString()
+    private val mItemFields = setOf("name", "quantity", "notes", "owner", "equipped")
+    private val mGoalFields = setOf("title", "status", "notes")
+
+    /** 路径只用于内部定位变更，错误正文不得回显自定义键名或参数值。 */
+    private class InvalidField(val path: List<String>, val rule: String) :
+        IllegalArgumentException(rule)
+
+    /** 备份恢复与增量写入共用同一套完整快照校验。 */
+    fun normalize(raw: String): String = AgentJson.canonical(validatedState(raw))
+
+    private fun validatedState(raw: String): JsonObject {
         val value = AgentJson.parse(raw).asJsonObject
         require(value.keySet().all { it in mDomains }) { "Unknown scene state domain" }
-        // 固定域各自采用结构约束，不让自定义键覆盖物品数量或任务状态类型。
-        value["location"]?.let { string(it, 500) }
-        value["time"]?.let { string(it, 500) }
-        value["attributes"]?.let { groups(it, 1) }
-        value["presentCharacters"]?.let { names ->
-            require(names.isJsonArray && names.asJsonArray.size() <= 100) { "Invalid present characters" }
-            names.asJsonArray.forEach { string(it, 100) }
+        // 只在最终快照上约束必填字段，同一批可以分步补齐物品或任务。
+        value.entrySet().forEach { (domain, field) ->
+            val path = listOf(domain)
+            when (domain) {
+                "location", "time" -> string(field, 500, path)
+                "presentCharacters" -> {
+                    if (!field.isJsonArray || field.asJsonArray.size() > 100) {
+                        throw InvalidField(path, "Use an array of up to 100 names.")
+                    }
+                    field.asJsonArray.forEach { string(it, 100, path) }
+                }
+
+                "attributes", "relationships" -> groups(field, 1, path)
+                "custom" -> groups(field, 3, path)
+                "inventory" -> records(field, mItemFields, "name", path)
+                "goals" -> records(field, mGoalFields, "title", path)
+            }
         }
-        value["relationships"]?.let { groups(it, 1) }
-        value["custom"]?.let { groups(it, 3) }
-        value["inventory"]?.let {
-            records(
-                it,
-                setOf("name", "quantity", "notes", "owner", "equipped"),
-                "name"
-            )
-        }
-        value["goals"]?.let { records(it, setOf("title", "status", "notes"), "title") }
-        return AgentJson.canonical(value)
+        return value
     }
 
     /**
@@ -63,72 +68,186 @@ object SceneStateCodec {
      */
     fun apply(raw: String, changes: List<SceneStateChange>): String {
         require(changes.size in 1..100) { "Invalid scene change count" }
-        val value = AgentJson.parse(normalize(raw)).asJsonObject
-        changes.forEach changeLoop@{ change ->
-            require(
-                change.path.size in 1..5 && change.path.first() in mDomains && change.path.all(
-                    ::validKey
+        val value = validatedState(raw)
+        changes.forEachIndexed { index, change ->
+            applyChange(value, index, change)
+        }
+        // 以最终违规字段反查最后一次相关修改，避免把同一域内其他记录误报为错误。
+        return try {
+            normalize(value.toString())
+        } catch (error: InvalidField) {
+            val index = changes.indexOfLast { change ->
+                val length = minOf(change.path.size, error.path.size)
+                change.path.take(length) == error.path.take(length)
+            }
+            // 新建记录时漏掉必填字段，定位到引入该记录的变更。
+            val source = if (index >= 0) index else changes.indexOfFirst {
+                it.path.take(2) == error.path.take(2)
+            }
+            if (source < 0) throw error
+            invalidChange(source, "", "${error.path.first()}: ${error.rule}")
+        }
+    }
+
+    /** 固定字段和层数在查找父对象前校验，防止错误删除路径被当作无变化。 */
+    private fun validatePath(index: Int, path: List<String>) {
+        // 首段必须精确匹配，不能将未识别的字段静默改写到其他域。
+        if (path.size !in 1..5) invalidChange(index, ".path", "Use 1 to 5 keys.")
+        if (path.first() !in mDomains) {
+            invalidChange(
+                index,
+                ".path[0]",
+                "Unknown root. Use time for in-story time. Allowed: $domainNames."
+            )
+        }
+        val badKey = path.indexOfFirst { !validKey(it) }
+        if (badKey >= 0) invalidChange(
+            index,
+            ".path[$badKey]",
+            "Use a nonblank key of up to 100 characters without control characters."
+        )
+
+        // 物品和任务的标识由模型指定，只有记录内的字段名受限。
+        val domain = path.first()
+        val maxKeys = when (domain) {
+            "location", "time", "presentCharacters" -> 1
+            "custom" -> 5
+            else -> 3
+        }
+        if (path.size > maxKeys) {
+            invalidChange(
+                index,
+                ".path[$maxKeys]",
+                "$domain allows at most $maxKeys path elements."
+            )
+        }
+        if (path.size < 3) return
+        val fields = when (domain) {
+            "inventory" -> mItemFields
+            "goals" -> mGoalFields
+            else -> return
+        }
+        if (path[2] !in fields) {
+            invalidChange(index, ".path[2]", "$domain fields: ${fields.joinToString()}.")
+        }
+    }
+
+    private fun applyChange(state: JsonObject, index: Int, change: SceneStateChange) {
+        val path = change.path
+        validatePath(index, path)
+        // 删除不存在的路径时不创建空组，也不把已有标量隐式转成对象。
+        var parent = state
+        for (position in 0 until path.lastIndex) {
+            val key = path[position]
+            if (!parent.has(key) && change.value == null) return
+            if (!parent.has(key)) parent.add(key, JsonObject())
+            if (!parent[key].isJsonObject) {
+                invalidChange(
+                    index,
+                    ".path[$position]",
+                    "Cannot nest a key under a scalar or array. Replace the whole value."
                 )
-            ) { "Invalid scene change path" }
-            var parent = value
-            // 只创建缺失的对象分组，不隐式把已有标量变成对象。
-            change.path.dropLast(1).forEach { key ->
-                if (!parent.has(key) && change.value == null) return@changeLoop
-                if (!parent.has(key)) parent.add(key, JsonObject())
-                require(parent[key].isJsonObject) { "Scene change crosses a scalar" }
-                parent = parent.getAsJsonObject(key)
             }
-            if (change.value == null) parent.remove(change.path.last())
-            else parent.add(change.path.last(), change.value.deepCopy())
+            parent = parent.getAsJsonObject(key)
         }
-        return normalize(value.toString())
+        if (change.value == null) parent.remove(path.last())
+        else parent.add(path.last(), change.value.deepCopy())
     }
 
-    private fun records(value: JsonElement, allowed: Set<String>, title: String) {
-        val objectValue = value.asJsonObject
-        require(objectValue.size() <= 100) { "Too many scene records" }
-        objectValue.entrySet().forEach { (key, item) ->
-            require(validKey(key) && item.isJsonObject) { "Invalid scene record" }
+    /** 索引对应原始 changes 数组，不泄露模型提交的未知字段或正文。 */
+    internal fun invalidChange(index: Int, suffix: String, reason: String): Nothing {
+        throw ToolPreparationException(
+            ToolErrorCode.INVALID_SCENE_CHANGE,
+            "changes[$index]$suffix: $reason Keep other valid changes and resend the full batch."
+        )
+    }
+
+    private fun records(
+        value: JsonElement,
+        allowed: Set<String>,
+        title: String,
+        path: List<String>
+    ) {
+        if (!value.isJsonObject || value.asJsonObject.size() > 100) {
+            throw InvalidField(path, "Use an object with up to 100 keyed records.")
+        }
+        // 不回显动态记录名，仅提示契约中允许的字段。
+        value.asJsonObject.entrySet().forEach { (key, item) ->
+            val recordPath = path + key
+            if (!validKey(key) || !item.isJsonObject) {
+                throw InvalidField(recordPath, "Use a valid key and an object containing $title.")
+            }
             val record = item.asJsonObject
-            require(
-                record.keySet()
-                    .all { it in allowed } && record.has(title)) { "Invalid scene record fields" }
+            val unknown = record.keySet().firstOrNull { it !in allowed }
+            if (unknown != null) throw InvalidField(
+                recordPath + unknown,
+                "Allowed fields: ${allowed.joinToString()}."
+            )
+            if (!record.has(title)) throw InvalidField(
+                recordPath + title,
+                "Missing required string $title."
+            )
+            // 同一条记录可包含多项更新，定位到具体字段后再查原变更下标。
             record.entrySet().forEach { (name, field) ->
-                if (name == "quantity") require(field.isJsonPrimitive && field.asJsonPrimitive.isNumber && field.asBigDecimal >= 0.toBigDecimal()) { "Invalid item quantity" }
-                else if (name == "equipped") require(field.isJsonPrimitive && field.asJsonPrimitive.isBoolean) { "Invalid equipped flag" }
-                else string(field, 500)
+                val fieldPath = recordPath + name
+                when (name) {
+                    "quantity" -> if (!field.isJsonPrimitive || !field.asJsonPrimitive.isNumber || field.asBigDecimal.signum() < 0) {
+                        throw InvalidField(fieldPath, "quantity must be a nonnegative number.")
+                    }
+
+                    "equipped" -> if (!field.isJsonPrimitive || !field.asJsonPrimitive.isBoolean) {
+                        throw InvalidField(fieldPath, "equipped must be a boolean.")
+                    }
+
+                    else -> string(field, 500, fieldPath, name)
+                }
             }
         }
     }
 
-    private fun groups(value: JsonElement, depth: Int) {
-        val objectValue = value.asJsonObject
-        require(objectValue.size() <= 100) { "Too many scene fields" }
-        objectValue.entrySet().forEach { (key, child) ->
-            require(validKey(key)) { "Invalid scene field key" }
+    private fun groups(value: JsonElement, depth: Int, path: List<String>) {
+        if (!value.isJsonObject || value.asJsonObject.size() > 100) {
+            throw InvalidField(path, "Use an object with up to 100 fields per group.")
+        }
+        value.asJsonObject.entrySet().forEach { (key, child) ->
+            val childPath = path + key
+            if (!validKey(key)) throw InvalidField(
+                childPath,
+                "Use a nonblank key of up to 100 characters without control characters."
+            )
             if (child.isJsonObject) {
-                require(depth > 0) { "Scene group is too deep" }
-                groups(child, depth - 1)
-            } else scalar(child)
+                if (depth == 0) throw InvalidField(
+                    childPath,
+                    "Too many nested objects. Flatten this group."
+                )
+                groups(child, depth - 1, childPath)
+            } else scalar(child, childPath)
         }
     }
 
-    private fun scalar(value: JsonElement) {
+    private fun scalar(value: JsonElement, path: List<String>) {
         when {
             value.isJsonArray -> {
-                require(value.asJsonArray.size() <= 20) { "Too many scene tags" }
-                value.asJsonArray.forEach { string(it, 80) }
+                if (value.asJsonArray.size() > 20) throw InvalidField(path, "Use up to 20 tags.")
+                value.asJsonArray.forEach { string(it, 80, path) }
             }
 
-            value.isJsonPrimitive && value.asJsonPrimitive.isString -> string(value, 500)
+            value.isJsonPrimitive && value.asJsonPrimitive.isString -> string(value, 500, path)
             value.isJsonPrimitive && value.asJsonPrimitive.isNumber -> value.asBigDecimal
             value.isJsonPrimitive && value.asJsonPrimitive.isBoolean -> Unit
-            else -> error("Invalid scene value")
+            else -> throw InvalidField(path, "Use a string, number, boolean or short string array.")
         }
     }
 
-    private fun string(value: JsonElement, maxLength: Int) {
-        require(value.isJsonPrimitive && value.asJsonPrimitive.isString && value.asString.length <= maxLength) { "Invalid scene text" }
+    private fun string(
+        value: JsonElement,
+        maxLength: Int,
+        path: List<String>,
+        field: String = "Value"
+    ) {
+        if (!value.isJsonPrimitive || !value.asJsonPrimitive.isString || value.asString.length > maxLength) {
+            throw InvalidField(path, "$field must be a string of up to $maxLength characters.")
+        }
     }
 
     private fun validKey(value: String) =

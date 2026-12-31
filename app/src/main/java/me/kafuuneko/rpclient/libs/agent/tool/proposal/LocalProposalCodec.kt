@@ -2,8 +2,10 @@ package me.kafuuneko.rpclient.libs.agent.tool.proposal
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
+import me.kafuuneko.rpclient.libs.agent.model.SceneStateCodec
 import me.kafuuneko.rpclient.libs.agent.tool.exactLongOrNull
 import me.kafuuneko.rpclient.libs.memory.MemoryKind
 import me.kafuuneko.rpclient.libs.memory.MemoryRef
@@ -153,18 +155,37 @@ object LocalProposalCodec {
      * 将原生值或 JSON 文本转换为剧情增量，省略值和 JSON 空值均表示删除。
      * @param changes 经工具契约校验的剧情路径变更。
      * @return 可直接应用或编码的剧情增量。
-     * @throws IllegalArgumentException 同一项变更同时指定两种值。
+     * @throws IllegalArgumentException 同一项变更指定了两种值或 JSON 文本无效。
      */
-    fun parseSceneChanges(changes: JsonArray): List<SceneStateChange> = changes.map { element ->
-        val change = element.asJsonObject
-        require(!(change.has("value") && change.has("value_json"))) { "Conflicting scene values" }
-        val value =
-            change["value"] ?: change.optionalString("value_json")?.let { AgentJson.parse(it) }
-        SceneStateChange(
-            path = scenePath(change),
-            value = value?.takeUnless { it.isJsonNull },
-        )
-    }
+    fun parseSceneChanges(changes: JsonArray): List<SceneStateChange> =
+        changes.mapIndexed { index, element ->
+            val change = element.asJsonObject
+            if (change.has("value") && change.has("value_json")) {
+                SceneStateCodec.invalidChange(
+                    index,
+                    ".value_json",
+                    "Supply either value or value_json, not both."
+                )
+            }
+            val value = change["value"] ?: change.optionalString("value_json")?.let { encoded ->
+                // 解析器异常可能带入原始文本，只公开数组位置和改正方法。
+                try {
+                    AgentJson.parse(encoded)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    SceneStateCodec.invalidChange(
+                        index,
+                        ".value_json",
+                        "Supply one valid JSON value or use value directly."
+                    )
+                }
+            }
+            SceneStateChange(
+                path = scenePath(change),
+                value = value?.takeUnless { it.isJsonNull },
+            )
+        }
 
     /** 检查点只保存已解析的值，拒绝把未转换的工具参数误判为删除。 */
     private fun decodeSceneChanges(changes: JsonArray): List<SceneStateChange> =

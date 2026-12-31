@@ -21,12 +21,14 @@ import me.kafuuneko.rpclient.libs.agent.tool.ToolResult
 import me.kafuuneko.rpclient.libs.agent.tool.ToolResultCodec
 import me.kafuuneko.rpclient.libs.agent.tool.ToolSchema
 import me.kafuuneko.rpclient.libs.agent.tool.ToolWriteDisposition
+import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.memoryWriteTarget
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.memory.parseMemoryRefOrNull
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.page
 import me.kafuuneko.rpclient.libs.agent.tool.builtin.time.WaitTool
 import me.kafuuneko.rpclient.libs.agent.tool.catalog.BuiltinToolRegistrations
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.CustomProposal
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.LocalProposalCodec
+import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryOperation
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.MemoryProposal
 import me.kafuuneko.rpclient.libs.agent.tool.proposal.ProposalEvidenceRef
 import me.kafuuneko.rpclient.libs.memory.MemoryRef
@@ -48,6 +50,55 @@ class AgentToolBoundaryTest {
         characterId = 1,
         personaId = 1,
     )
+
+    /** 只反馈记忆契约中的确切枚举名，不回显错误参数和正文。 */
+    @Test
+    fun memoryEnumErrorsOfferTheAllowedValues() {
+        val schema =
+            BuiltinToolRegistrations.catalog.resolve("upsert_memory", null).definition.parameters
+        val error = assertThrows(ToolPreparationException::class.java) {
+            ToolInputParser.parse(
+                """{"body":"secret","kind":"unknown-kind","table":"Character","visibility":"personal"}""",
+                schema,
+            )
+        }
+        val hint = requireNotNull(error.hint)
+        assertTrue(hint.contains("$.kind:enum"))
+        assertTrue(hint.contains("preference"))
+        assertTrue(hint.contains("Chat, Group"))
+        assertTrue(hint.contains("shared, private"))
+        assertFalse(hint.contains("secret"))
+        assertFalse(hint.contains("unknown-kind"))
+        assertFalse(hint.contains("personal"))
+    }
+
+    /** 不得把缺少身份的更正或跨会话的请求误作新建。 */
+    @Test
+    fun memoryCorrectionsRequireACompleteIdentity() {
+        fun target(id: Long?, table: String?, revision: Long?) = memoryWriteTarget(
+            conversation = mContext.token.conversation,
+            operation = MemoryOperation.Upsert,
+            id = id,
+            table = table,
+            revision = revision,
+        )
+        // 创建不需要身份，更新必须同时提供表名、主键和修订号。
+        assertNull(target(null, null, null))
+        assertEquals(MemoryRef(MemoryTable.Chat, 1), target(1, "Chat", 3))
+        listOf(
+            { target(1, null, 3) },
+            { target(1, "Chat", null) },
+            { target(null, "Chat", 3) },
+        ).forEach { incomplete ->
+            val error = assertThrows(ToolPreparationException::class.java) { incomplete() }
+            assertEquals(ToolErrorCode.INCOMPLETE_MEMORY_IDENTITY, error.code)
+            assertTrue(error.hint.orEmpty().contains("expectedRevision"))
+        }
+        val wrongTable = assertThrows(ToolPreparationException::class.java) {
+            target(null, "Group", null)
+        }
+        assertEquals(ToolErrorCode.INVALID_MEMORY_TABLE, wrongTable.code)
+    }
 
     /** 同一大整数可传递给外部工具，但不能截断后命中本地记忆。 */
     @Test

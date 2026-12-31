@@ -12,7 +12,7 @@ object MemoryToolPrompts {
     )
 
     val ReadMemory = ToolPromptSpec(
-        description = "Read a visible memory by its table and ID; inherited memories cannot be edited directly.",
+        description = "Use table and memoryId together for a saved memory, or proposalId for a staged one. Inherited memories are read-only.",
         parameters = objectSchema(
             "memoryId" to integer(1).copy(description = "ID returned by search_memory."),
             "table" to tableSchema().copy(description = "Memory scope returned by search_memory."),
@@ -25,7 +25,7 @@ object MemoryToolPrompts {
     )
 
     val UpsertMemory = ToolPromptSpec(
-        description = "Stage a new memory or revise an existing one with this reply. For updates supply memoryId, table and expectedRevision. New group memories default to shared.",
+        description = "Stage one memory. Create with body and kind, e.g. {\"body\":\"Prefers tea.\",\"kind\":\"preference\"}. To revise, also copy memoryId, table and revision (as expectedRevision) from the existing entry. Group memories default to shared.",
         parameters = memoryWriteSchema("upsert_memory"),
     )
 
@@ -65,9 +65,9 @@ object MemoryToolPrompts {
             ),
             "expectedRevision" to integer(0).copy(
                 description = if (isUpsert) {
-                    "Current revision of the existing memory being updated. Omit when creating a new memory."
+                    "Use revision from the latest memory preview. Omit when creating a new memory."
                 } else {
-                    "Current revision of the target memory returned by search_memory or read_memory."
+                    "Use revision from search_memory or read_memory."
                 },
             ),
             "sourceMessageId" to integer(0).copy(
@@ -83,7 +83,7 @@ object MemoryToolPrompts {
                 description = "Concise, durable memory content to store.",
             )
             properties["kind"] = string(1, 20).copy(
-                description = "Memory category.",
+                description = "One exact, lowercase category.",
                 enumValues = MemoryKind.entries.map { JsonPrimitive(it.name) },
             )
         }
