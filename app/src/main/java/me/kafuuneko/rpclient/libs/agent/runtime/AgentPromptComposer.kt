@@ -2,8 +2,6 @@ package me.kafuuneko.rpclient.libs.agent.runtime
 
 import android.util.LruCache
 import com.google.gson.Gson
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentExecutionToken
@@ -30,6 +28,7 @@ import me.kafuuneko.rpclient.libs.macro.MacroValue
 import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
 import me.kafuuneko.rpclient.libs.memory.MemoryRetriever
 import me.kafuuneko.rpclient.libs.memory.MemoryTable
+import me.kafuuneko.rpclient.libs.memory.memorySlotIndex
 import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspectionItem
@@ -55,6 +54,8 @@ import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Agent 初次最终化与完整发送投影的唯一入口。
@@ -276,7 +277,7 @@ class AgentPromptComposer(
         val access = AgentMaintenanceAccess(mRuns.enabledTools(policy), policy.memoryReadOnly)
         val instruction =
             templates.renderAgentInstructions(policy, access, input.conversation, scope)
-        // 组装固定系统前缀、当前剧情状态与去重后的可见记忆上下文。
+        // 系统前缀仅保留固定指令，动态参考资料在真实历史的深度确定后插入。
         val scene = mScenes.forGeneration(input.conversation, input.replacingMessageId)
         val skippedMemories = mutableListOf<PromptOmittedItem>()
         // 玩家可能在模型看到预览之后、首次提出修改之前保存同号修订，等待恢复也沿用此边界。
@@ -291,13 +292,11 @@ class AgentPromptComposer(
             }
             appendSystem(input.provider.systemPrompt, PromptSourceKind.ModelSystemPrompt)
             appendSystem(instruction, PromptSourceKind.AuxiliaryPrompt)
-            if (scene.stateJson != "{}" || access.scene) {
-                val state =
-                    if (scene.stateJson == "{}") "[Scene state (revision=${scene.revision}, empty)]"
-                    else "[Scene state (revision=${scene.revision})]\n${scene.stateJson}"
-                appendSystem(state, PromptSourceKind.SceneState)
-            }
-            appendSystem(memory?.content, PromptSourceKind.Memory)
+        }
+        val state = when {
+            scene.stateJson != "{}" -> "[Scene state (revision=${scene.revision})]\n${scene.stateJson}"
+            access.scene -> "[Scene state (revision=${scene.revision}, empty)]"
+            else -> null
         }
         // 工具历史只使用已关联正文的审计数据，作为可独立裁剪的额外历史草稿。
         val history = mRuns.recentReplyInvocations(
@@ -315,8 +314,9 @@ class AgentPromptComposer(
             omittedItems = input.omittedItems + skippedMemories,
         ).turnPlan(fixedPrefix.size)
             .copy(memory = memory, rollbackRevisionLimit = rollbackRevisionLimit)
-        if (recap == null || input.drafts.isEmpty()) return plan
-        val finalized = finalizeDrafts(plan, listOf(recap) + input.drafts)
+        if (state == null && memory == null && recap == null) return plan
+        val drafts = input.drafts.withAgentContext(state, memory, recap)
+        val finalized = finalizeDrafts(plan, drafts)
         return plan.withFinalizedDrafts(finalized)
     }
 
@@ -643,17 +643,15 @@ class AgentPromptComposer(
         return base.withFinalizedDrafts(finalizeDrafts(base, required))
     }
 
-    /** 记忆位于系统前缀末尾，冻结条目从低到高淘汰，不能影响其他前缀的边界。 */
+    /** 按条缩减召回草稿，重新计量协议合并后的消息，不重跑世界书或宏。 */
     private fun AgentTurnPlan.withMemoryCount(count: Int): AgentTurnPlan {
-        // 替换记忆所在的前缀区间，保留其后的角色指令和历史。
         val original = memory ?: return this
         val reduced = if (count == 0) null else original.copy(items = original.items.take(count))
-        val before = input.request.messages.take(prefixMessageCount - 1)
-        val after = input.request.messages.drop(prefixMessageCount)
-        val prefix = if (reduced == null) before else before + LLMMessage(
-            LLMMessageRole.System,
-            reduced.content
-        )
+        val drafts = input.drafts.mapNotNull { draft ->
+            if (draft.source.kind == PromptSourceKind.Memory) reduced?.let { draft.copy(content = it.content) }
+            else draft
+        }
+        // 只记录被移除的条目和模板占用，历史与状态仍沿用原有来源和保留策略。
         val tokenizer = mTokenizers.resolve(input.provider)
         val omission = PromptOmittedItem(
             PromptSource(PromptSourceKind.Memory),
@@ -662,17 +660,8 @@ class AgentPromptComposer(
             ),
             PromptOmissionReason.ContextBudget
         )
-        return copy(
-            input = input.copy(
-                request = input.request.copy(messages = prefix + after),
-                messageSources = input.messageSources.take(prefix.size) + input.messageSources.drop(
-                    prefixMessageCount
-                ),
-            ),
-            memory = reduced,
-            prefixMessageCount = prefix.size,
-            omittedItems = omittedItems + omission
-        )
+        val base = copy(memory = reduced, omittedItems = omittedItems + omission)
+        return base.withFinalizedDrafts(finalizeDrafts(base, drafts))
     }
 
     /**
@@ -807,6 +796,36 @@ internal fun applyPrefixPostProcessing(
         listOf(LLMContentBlock.Text(prefix)) + first.contentBlocks
     )
     return listOf(combined) + rest.drop(1)
+}
+
+/**
+ * 复用普通记忆插槽，保留历史、深度注入项和历史后指令的相对顺序。
+ * @param scene 当前剧情快照。
+ * @param memory 已完成权限过滤的召回项。
+ * @param recap 上轮可公开的工具摘要。
+ * @return 在后处理前加入动态资料的草稿。
+ */
+internal fun List<PromptMessageDraft>.withAgentContext(
+    scene: String?,
+    memory: AgentMemoryBlock?,
+    recap: PromptMessageDraft?,
+): List<PromptMessageDraft> {
+    val insertion = memorySlotIndex()
+    fun reference(content: String, kind: PromptSourceKind) = PromptMessageDraft(
+        role = LLMMessageRole.System,
+        content = content,
+        source = PromptSource(kind),
+        retentionPriority = PromptRetentionPolicy.HISTORY,
+        canDrop = false,
+    )
+    // 记忆由预算器按条缩减，避免整块丢弃后仍持有失效的召回快照。
+    return buildList {
+        addAll(this@withAgentContext.take(insertion))
+        scene?.let { add(reference(it, PromptSourceKind.SceneState)) }
+        memory?.let { add(reference(it.content, PromptSourceKind.Memory)) }
+        recap?.let { add(it) }
+        addAll(this@withAgentContext.drop(insertion))
+    }
 }
 
 /**

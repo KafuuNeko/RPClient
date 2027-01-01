@@ -761,6 +761,7 @@ class AgentRuntimeIntegrationTest {
     @Test
     fun proposedSceneAndMemoryCommitOnlyWithAcceptedFinalEvidence(): Unit = runBlocking {
         loadDirectly("get_scene_state", "read_messages")
+        mRuns.updateTestPolicy { it.copy(proactiveSceneState = true, proactiveMemory = true) }
         val evidence = "The party reaches the gate."
         AgentHttpServer { index, _ ->
             AgentHttpServer.Reply(
@@ -791,7 +792,17 @@ class AgentRuntimeIntegrationTest {
                 }
             )
         }.use { server ->
-            mManager.run(input(provider(server)))
+            val turn = input(provider(server))
+            mManager.run(turn)
+            // 两条维护指令与剧情快照随首轮发送，工具续接复用前缀，正文结束后不再请求。
+            assertEquals(3, server.requests.size)
+            val prefix = server.requests.first().getAsJsonArray("messages").toList()
+            val prompt = prefix.joinToString("\n") { it.asJsonObject["content"].asString }
+            assertTrue(prompt.contains(turn.templates.agentProactiveSceneState))
+            assertTrue(prompt.contains(turn.templates.agentProactiveMemory))
+            server.requests.drop(1).forEach { request ->
+                assertEquals(prefix, request.getAsJsonArray("messages").take(prefix.size))
+            }
             assertEquals(
                 "gate",
                 AgentJson.parse(get<SceneStateRepository>().get(mConversation).stateJson).asJsonObject["location"].asString
@@ -1023,11 +1034,10 @@ class AgentRuntimeIntegrationTest {
             )
         }.use { server ->
             val provider = provider(server).copy(contextTokens = 65_536, maxTokens = 8192)
-            val base = input(provider)
             val body = "The party visits the gate. ".repeat(4200)
+            val base = input(provider, body)
             val turn = base.copy(
                 request = base.request.copy(
-                    messages = listOf(LLMMessage(LLMMessageRole.User, body)),
                     options = LLMGenerationOptions(maxTokens = provider.maxTokens)
                 )
             )
@@ -1926,7 +1936,9 @@ class AgentRuntimeIntegrationTest {
             ) { composer.inputTokens(it, composer.request(it)) }
             val request = composer.request(fitted)
             assertEquals(system, fitted.input.request.messages.first().content)
-            assertEquals(initial.drafts.drop(1), fitted.input.drafts)
+            assertEquals(
+                initial.drafts.drop(1),
+                fitted.input.drafts.filter { it.source.kind == PromptSourceKind.ChatHistory })
             assertTrue(composer.inputTokens(fitted, request) + MIN_EXCHANGE_TOKENS < limit)
         }
     }
@@ -2140,7 +2152,13 @@ class AgentRuntimeIntegrationTest {
 
             val fitted = composer.fitDrafts(plan, cost(plan).toInt() - 1, ::cost)
             assertEquals(memory.items.dropLast(1), fitted.memory?.items)
-            assertEquals(initial.drafts, fitted.input.drafts)
+            assertEquals(
+                initial.drafts,
+                fitted.input.drafts.filter { it.source.kind == PromptSourceKind.ChatHistory })
+            assertEquals(
+                fitted.memory?.content,
+                fitted.input.drafts.single { it.source.kind == PromptSourceKind.Memory }.content
+            )
             assertTrue(fitted.omittedItems.any { it.source.kind == PromptSourceKind.Memory })
             val codec = get<AgentCheckpointCodec>()
             val saved = codec.encode(AgentRuntimeCheckpoint(fitted))
@@ -2216,20 +2234,8 @@ class AgentRuntimeIntegrationTest {
         }
         repository.save(target, MemoryDraft(body = privateFact, privateCharacterId = mOtherId))
         AgentHttpServer { _, _ -> AgentHttpServer.Reply(text("The innkeeper answers.")) }.use { server ->
-            val base = input(provider(server))
-            mManager.run(
-                base.copy(
-                    conversation = group, speakerName = "Alice",
-                    request = base.request.copy(
-                        messages = listOf(
-                            LLMMessage(
-                                LLMMessageRole.User,
-                                "Who has the obsidian key?"
-                            )
-                        )
-                    )
-                )
-            )
+            val base = input(provider(server), "Who has the obsidian key?")
+            mManager.run(base.copy(conversation = group, speakerName = "Alice"))
             val request = server.requests.single().toString()
             assertTrue(request.contains(fact))
             assertFalse(request.contains(privateFact))
@@ -5479,7 +5485,7 @@ class AgentRuntimeIntegrationTest {
             )
             // 仅真实进入 Prompt 的已经提交消息可召回其工具结果。
             val next = base.copy(
-                drafts = listOf(draft),
+                drafts = listOf(draft) + base.drafts,
                 request = base.request.copy(
                     messages = listOf(
                         LLMMessage(
@@ -5558,23 +5564,29 @@ class AgentRuntimeIntegrationTest {
         assertFalse(request.has("tools"))
     }
 
-    private fun input(provider: LLMProvider) = AgentTurnInput(
-        conversation = mConversation,
-        characterId = mCharacterId,
-        personaId = 1,
-        provider = provider,
-        request = LLMGenerationRequest(
-            messages = listOf(LLMMessage(LLMMessageRole.User, "Continue the scene.")),
-            options = LLMGenerationOptions(maxTokens = 256),
-            isPromptFinalized = true
-        ),
-        drafts = emptyList(),
-        templates = PromptTemplateSnapshot.defaults(),
-        scripts = emptyList(),
-        macros = mapOf("char" to "Alice", "user" to "User"),
-        worldInfoStateJson = "{}",
-        streaming = false
-    )
+    private fun input(provider: LLMProvider, message: String = "Continue the scene.") =
+        AgentTurnInput(
+            conversation = mConversation,
+            characterId = mCharacterId,
+            personaId = 1,
+            provider = provider,
+            request = LLMGenerationRequest(
+                messages = listOf(LLMMessage(LLMMessageRole.User, message)),
+                options = LLMGenerationOptions(maxTokens = 256),
+                isPromptFinalized = true
+            ),
+            drafts = listOf(
+                PromptMessageDraft(
+                    LLMMessageRole.User, message, PromptSource(PromptSourceKind.ChatHistory),
+                    retentionPriority = 100, canDrop = false
+                )
+            ),
+            templates = PromptTemplateSnapshot.defaults(),
+            scripts = emptyList(),
+            macros = mapOf("char" to "Alice", "user" to "User"),
+            worldInfoStateJson = "{}",
+            streaming = false
+        )
 
     private fun call(name: String, args: JsonObject) = jsonObject(
         "choices" to jsonArray(

@@ -1,14 +1,16 @@
 package me.kafuuneko.rpclient.libs.prompt
 
+import me.kafuuneko.rpclient.libs.agent.runtime.AgentMemoryBlock
+import me.kafuuneko.rpclient.libs.agent.runtime.withAgentContext
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
-import me.kafuuneko.rpclient.libs.prompt.model.PromptImagePreparation
 import me.kafuuneko.rpclient.libs.prompt.macro.PromptMacroResolver
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
 import me.kafuuneko.rpclient.libs.prompt.model.PromptBuildContext
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
+import me.kafuuneko.rpclient.libs.prompt.model.PromptImagePreparation
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
@@ -663,7 +665,7 @@ class ChatPromptBuilderTest {
 
     @Test
     fun worldInfoDepthControlsInChatInsertionPoint() {
-        val request = mBuilder.build(
+        val result = mBuilder.buildWithMetadata(
             context = context(
                 messages = listOf(
                     chatMessage(id = 1L, source = ChatMessage.Source.User, content = "Message 1"),
@@ -680,7 +682,7 @@ class ChatPromptBuilderTest {
 
         assertEquals(
             listOf("Message 1", "Depth 2", "Message 2", "Depth 1", "Message 3", "Depth 0"),
-            request.messages
+            result.request.messages
                 .filter {
                     it.content in setOf(
                         "Message 1",
@@ -693,6 +695,14 @@ class ChatPromptBuilderTest {
                 }
                 .map { it.content },
         )
+        // Agent 使用历史前插槽，最深的世界书仍跟随原始消息，尾部触发指令不移位。
+        val memory = AgentMemoryBlock("{slot}", "{slot}", listOf("Recall"))
+        val drafts = result.retainedDrafts.withAgentContext("State", memory, null)
+        val first = drafts.indexOfFirst { it.content == "Message 1" }
+        assertEquals(listOf("State", "Recall"), drafts.take(first).takeLast(2).map { it.content })
+        assertEquals(
+            result.retainedDrafts,
+            drafts.filterNot { it.content in setOf("State", "Recall") })
     }
 
     @Test

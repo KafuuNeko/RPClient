@@ -52,7 +52,7 @@ object NormalMemoryPromptComposer {
         if (frame.isBlank()) return base
         // 锁定基线全部已保留草稿并定位记忆插槽位置。
         val kept = base.retainedDrafts.map { it.copy(canDrop = false) }
-        val insertion = kept.indexOfLast { it.beforeMemorySlot } + 1
+        val insertion = kept.memorySlotIndex()
         val selected = mutableListOf<MemoryPromptItem>()
         val omitted = mutableListOf<PromptOmittedItem>()
         var result = base
@@ -117,3 +117,7 @@ object NormalMemoryPromptComposer {
         revision = revision,
     )
 }
+
+/** 深度注入完成后的历史分界，单聊与群聊均以保留草稿上的标记为准。 */
+internal fun List<PromptMessageDraft>.memorySlotIndex(): Int =
+    indexOfLast { it.beforeMemorySlot } + 1

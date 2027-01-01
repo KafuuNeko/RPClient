@@ -1,5 +1,6 @@
 package me.kafuuneko.rpclient.libs.groupchat
 
+import me.kafuuneko.rpclient.libs.agent.runtime.withAgentContext
 import me.kafuuneko.rpclient.libs.llm.model.LLMImageReference
 import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
@@ -7,10 +8,10 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.prompt.CaptionSlot
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionLayout
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
-import me.kafuuneko.rpclient.libs.prompt.model.PromptImagePreparation
 import me.kafuuneko.rpclient.libs.prompt.TestPromptPreferences
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehavior
 import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
+import me.kafuuneko.rpclient.libs.prompt.model.PromptImagePreparation
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.PromptTokenizerStrategy
@@ -529,6 +530,13 @@ class GroupChatPromptBuilderTest {
             result.request.messages.first { it.content == "Lyra depth" }.role,
         )
         assertTrue(result.request.messages.any { it.content == "Mina depth" })
+
+        // 群聊共享单聊插槽语义，不能把动态资料塞进角色深度项和群聊触发提示之间。
+        val drafts = result.retainedDrafts.withAgentContext("Scene", null, null)
+        val scene = drafts.indexOfFirst { it.content == "Scene" }
+        assertTrue(scene > 0)
+        assertEquals("Mina depth", drafts[scene + 1].content)
+        assertEquals(result.retainedDrafts, drafts.filterNot { it.content == "Scene" })
     }
 
     @Test
