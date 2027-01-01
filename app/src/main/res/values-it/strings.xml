@@ -2115,6 +2115,19 @@ Non riusciti: %2$d</string>
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">Imposta come predefinita</string>
     <string name="vector_verify_save">Verifica e salva</string>
+    <string name="vector_save_failed">Salvataggio non riuscito</string>
+    <string name="vector_save_failed_http">Salvataggio non riuscito (HTTP %1$d)</string>
+    <string name="vector_save_name">Inserisci un nome per questo endpoint.</string>
+    <string name="vector_save_url">Usa un URL HTTP o HTTPS senza credenziali, parametri di query o frammenti.</string>
+    <string name="vector_save_dimensions">Lascia vuoto il campo delle dimensioni o inserisci un numero intero da 1 a 4096.</string>
+    <string name="vector_save_endpoint">Endpoint non trovato o metodo non supportato. Controlla l’URL di base e l’ID del modello.</string>
+    <string name="vector_save_service">Il servizio ha rifiutato la richiesta. Controlla l’endpoint e lo stato del servizio.</string>
+    <string name="vector_save_auth">Controlla la chiave API, le intestazioni personalizzate e l’accesso al modello.</string>
+    <string name="vector_save_model">Verifica che il modello supporti gli embedding e prova a lasciare vuoto il campo delle dimensioni.</string>
+    <string name="vector_save_response">Nessun vettore valido ricevuto. Verifica che l’endpoint sia compatibile con l’API di embedding di OpenAI.</string>
+    <string name="vector_save_dimension_mismatch">Le dimensioni restituite differiscono da quelle richieste o superano 4096. Lascia il campo vuoto o riduci il valore.</string>
+    <string name="vector_save_storage">Impossibile salvare la configurazione sul dispositivo. Controlla lo spazio libero e riprova.</string>
+    <string name="vector_save_changed">La configurazione è cambiata. Riaprila dall’elenco.</string>
     <string name="vector_auto">Indicizza al salvataggio</string>
     <string name="vector_auto_consent">Inviare a %1$s il testo delle voci vettoriali nuove o modificate al salvataggio o all’attivazione? Vale anche quando la ricerca in chat è disattivata.</string>
     <string name="vector_switch">Usare %1$s come predefinita? Libri del mondo da reindicizzare: %2$d. L’indice precedente verrà conservato. La ricerca in chat e l’indicizzazione automatica saranno disattivate.\n%3$s</string>
@@ -2203,7 +2216,6 @@ Non riusciti: %2$d</string>
     <string name="vector_preset_siliconflow">SiliconFlow</string>
     <string name="vector_preset_dashscope">DashScope</string>
     <string name="vector_preset_zhipu">Zhipu AI</string>
-    <string name="vector_preset_models_hint">Modelli comuni</string>
     <string name="vector_index_section">Indice vettoriale</string>
     <string name="vector_status_ready">Vettore %1$d</string>
     <string name="vector_status_pending">%1$d in attesa</string>

@@ -15,7 +15,6 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.model.CredentialEditMode
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.LLMProviderCredentialResolver
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.LLMProviderEditForm
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.ProviderPreset
-import me.kafuuneko.rpclient.feature.llmprovideredit.model.filterForSearch
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.hasUnsavedChangesFrom
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.headerPreview
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.toEditForm
@@ -24,7 +23,6 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEdi
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditDialogState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditLoadState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditMode
-import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditModelCatalogState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditTestState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
@@ -62,6 +60,8 @@ import me.kafuuneko.rpclient.libs.room.entity.MIN_TOKEN_ESTIMATE_RESERVE_PERCENT
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
 import me.kafuuneko.rpclient.model.LocalNetworkBannerState
+import me.kafuuneko.rpclient.model.ModelCatalogState
+import me.kafuuneko.rpclient.model.filterForSearch
 import me.kafuuneko.rpclient.model.resolveLocalNetworkBannerState
 import me.kafuuneko.rpclient.utils.formatJsonPretty
 import org.koin.core.component.KoinComponent
@@ -159,10 +159,8 @@ class LLMProviderEditViewModel :
         if (uiState.form.hasUnsavedChangesFrom(uiState.initialForm)) {
             uiState.copy(
                 testState = LLMProviderEditTestState.None,
-                modelCatalogState = if (
-                    uiState.modelCatalogState is LLMProviderEditModelCatalogState.Loading
-                ) {
-                    LLMProviderEditModelCatalogState.Idle
+                modelCatalogState = if (uiState.modelCatalogState is ModelCatalogState.Loading) {
+                    ModelCatalogState.Idle
                 } else {
                     uiState.modelCatalogState
                 },
@@ -371,7 +369,7 @@ class LLMProviderEditViewModel :
         // 校验 Base URL 与认证参数
         val provider = uiState.form.toCatalogConfigOrNullWithToast() ?: return
         // 进入模型目录拉取中状态
-        uiState.copy(modelCatalogState = LLMProviderEditModelCatalogState.Loading).setup()
+        uiState.copy(modelCatalogState = ModelCatalogState.Loading).setup()
         mModelCatalogJob = viewModelScope.launch {
             val runningJob = currentCoroutineContext()[Job]
             try {
@@ -397,7 +395,7 @@ class LLMProviderEditViewModel :
                 }
                 latestState.copy(
                     showImageTokenEstimator = latestState.form.canEstimateImages(),
-                    modelCatalogState = LLMProviderEditModelCatalogState.Loaded(models = models),
+                    modelCatalogState = ModelCatalogState.Loaded(models = models),
                     contextLimitState = contextLimitState,
                 ).setup()
             } catch (_: CancellationException) {
@@ -406,7 +404,7 @@ class LLMProviderEditViewModel :
                 // 分类错误类型并展示对应的失败状态
                 val failure = classifyModelCatalogFailure(throwable) ?: return@launch
                 val latestState = getOrNull<LLMProviderEditUiState.Normal>() ?: return@launch
-                latestState.copy(modelCatalogState = LLMProviderEditModelCatalogState.Failed(failure = failure))
+                latestState.copy(modelCatalogState = ModelCatalogState.Failed(failure = failure))
                     .setup()
             } finally {
                 if (mModelCatalogJob === runningJob) mModelCatalogJob = null
@@ -419,8 +417,8 @@ class LLMProviderEditViewModel :
     private fun onCancelModelQuery() {
         val uiState = getOrNull<LLMProviderEditUiState.Normal>() ?: return
         cancelModelCatalogQuery()
-        if (uiState.modelCatalogState is LLMProviderEditModelCatalogState.Loading) {
-            uiState.copy(modelCatalogState = LLMProviderEditModelCatalogState.Idle).setup()
+        if (uiState.modelCatalogState is ModelCatalogState.Loading) {
+            uiState.copy(modelCatalogState = ModelCatalogState.Idle).setup()
         }
     }
 
@@ -428,9 +426,7 @@ class LLMProviderEditViewModel :
     @UiIntentObserver(LLMProviderEditUiIntent.ShowModelPicker::class)
     private fun onShowModelPicker() {
         val uiState = getOrNull<LLMProviderEditUiState.Normal>() ?: return
-        val catalogState = uiState.modelCatalogState
-            as? LLMProviderEditModelCatalogState.Loaded
-            ?: return
+        val catalogState = uiState.modelCatalogState as? ModelCatalogState.Loaded ?: return
         if (catalogState.models.isEmpty()) return
         uiState.copy(
             dialogState = LLMProviderEditDialogState.ModelPicker(
@@ -447,9 +443,7 @@ class LLMProviderEditViewModel :
         val dialogState = uiState.dialogState
             as? LLMProviderEditDialogState.ModelPicker
             ?: return
-        val models = (
-            uiState.modelCatalogState as? LLMProviderEditModelCatalogState.Loaded
-            )?.models ?: return
+        val models = (uiState.modelCatalogState as? ModelCatalogState.Loaded)?.models ?: return
         uiState.copy(
             dialogState = dialogState.copy(
                 searchQuery = intent.value,
@@ -839,7 +833,7 @@ class LLMProviderEditViewModel :
         // 目录只依赖连接身份，单个模型的运行窗口还随模型 ID 变化。
         val modelChanged = updatedForm.model.trim() != uiState.form.model.trim()
         if (invalidateModelCatalog || modelChanged) cancelContextDetection()
-        val catalog = uiState.modelCatalogState as? LLMProviderEditModelCatalogState.Loaded
+        val catalog = uiState.modelCatalogState as? ModelCatalogState.Loaded
         val contextLimitState = when {
             invalidateModelCatalog -> LLMProviderEditContextLimitState.Idle
             modelChanged -> catalogContextLimitState(catalog?.models.orEmpty(), updatedForm.model)
@@ -853,7 +847,7 @@ class LLMProviderEditViewModel :
             requestExtensionsState = updatedForm.toRequestExtensionsState(),
             testState = LLMProviderEditTestState.None,
             modelCatalogState = if (invalidateModelCatalog) {
-                LLMProviderEditModelCatalogState.Idle
+                ModelCatalogState.Idle
             } else {
                 uiState.modelCatalogState
             },

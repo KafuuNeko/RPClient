@@ -12,7 +12,6 @@ import kotlinx.coroutines.withTimeout
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.ProviderPreset
 import me.kafuuneko.rpclient.feature.llmprovideredit.model.hasUnsavedChangesFrom
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditDialogState
-import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditModelCatalogState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditTestState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
@@ -22,6 +21,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
 import me.kafuuneko.rpclient.libs.room.repository.LLMRepository
+import me.kafuuneko.rpclient.model.ModelCatalogState
 import okio.buffer
 import okio.source
 import org.json.JSONObject
@@ -216,7 +216,7 @@ class GeminiInteractionsProviderTest {
                     assertEquals("", vm.customHeadersForEditor())
                     vm.emit(LLMProviderEditUiIntent.QueryModels)
                     val loaded =
-                        states.first { it.modelCatalogState is LLMProviderEditModelCatalogState.Loaded }.modelCatalogState as LLMProviderEditModelCatalogState.Loaded
+                        states.first { it.modelCatalogState is ModelCatalogState.Loaded }.modelCatalogState as ModelCatalogState.Loaded
                     assertEquals(listOf("unknown", "native"), loaded.models.map { it.id })
                     vm.emit(LLMProviderEditUiIntent.ShowModelPicker)
                     vm.emit(LLMProviderEditUiIntent.SelectAvailableModel("native"))

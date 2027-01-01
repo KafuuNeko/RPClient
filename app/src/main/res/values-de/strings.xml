@@ -2126,6 +2126,19 @@
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">Als Standard festlegen</string>
     <string name="vector_verify_save">Testen und speichern</string>
+    <string name="vector_save_failed">Speichern fehlgeschlagen</string>
+    <string name="vector_save_failed_http">Speichern fehlgeschlagen (HTTP %1$d)</string>
+    <string name="vector_save_name">Gib einen Namen für den Endpunkt ein.</string>
+    <string name="vector_save_url">Verwende eine HTTP- oder HTTPS-URL ohne Zugangsdaten, Abfrageparameter oder Fragmente.</string>
+    <string name="vector_save_dimensions">Lass die Dimensionen leer oder gib eine ganze Zahl von 1 bis 4096 ein.</string>
+    <string name="vector_save_endpoint">Endpunkt nicht gefunden oder Methode nicht unterstützt. Prüfe die Basis-URL und die Modell-ID.</string>
+    <string name="vector_save_service">Der Dienst hat die Anfrage abgelehnt. Prüfe den Endpunkt und den Dienststatus.</string>
+    <string name="vector_save_auth">Prüfe den API-Schlüssel, die benutzerdefinierten Header und den Zugriff auf das Modell.</string>
+    <string name="vector_save_model">Prüfe, ob das Modell Embeddings unterstützt, und versuche es ohne Angabe der Dimensionen.</string>
+    <string name="vector_save_response">Kein gültiger Vektor erhalten. Prüfe, ob der Endpunkt mit der Embeddings-API von OpenAI kompatibel ist.</string>
+    <string name="vector_save_dimension_mismatch">Die zurückgegebenen Dimensionen weichen von der Anfrage ab oder überschreiten 4096. Lass das Feld leer oder verringere den Wert.</string>
+    <string name="vector_save_storage">Die Konfiguration konnte nicht lokal gespeichert werden. Prüfe den freien Speicherplatz und versuche es erneut.</string>
+    <string name="vector_save_changed">Die Konfiguration wurde geändert. Öffne sie erneut über die Liste.</string>
     <string name="vector_auto">Index beim Speichern aktualisieren</string>
     <string name="vector_auto_consent">Beim Speichern oder Aktivieren neue oder geänderte Texte vektorisierter Einträge an %1$s senden? Das gilt auch bei ausgeschalteter Chatsuche.</string>
     <string name="vector_switch">%1$s als Standard verwenden? Weltbücher mit ausstehender Indexaktualisierung: %2$d. Der bisherige Index bleibt erhalten. Chatsuche und automatische Indexierung werden ausgeschaltet.\n%3$s</string>
@@ -2214,7 +2227,6 @@
     <string name="vector_preset_siliconflow">SiliconFlow</string>
     <string name="vector_preset_dashscope">DashScope</string>
     <string name="vector_preset_zhipu">Zhipu AI</string>
-    <string name="vector_preset_models_hint">Häufige Modelle</string>
     <string name="vector_index_section">Vektorindex</string>
     <string name="vector_status_ready">Vektor %1$d</string>
     <string name="vector_status_pending">%1$d ausstehend</string>

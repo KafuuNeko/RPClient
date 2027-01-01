@@ -6,6 +6,7 @@ import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimit
 import me.kafuuneko.rpclient.libs.llm.model.ImageQuality
 import me.kafuuneko.rpclient.model.LocalNetworkBannerState
+import me.kafuuneko.rpclient.model.ModelCatalogState
 
 /** 模型配置创建/编辑页面状态树。 */
 sealed class LLMProviderEditUiState {
@@ -33,8 +34,7 @@ sealed class LLMProviderEditUiState {
         val requestExtensionsState: LLMProviderEditRequestExtensionsState =
             LLMProviderEditRequestExtensionsState(),
         /** 在线模型目录的加载、筛选和选择状态。 */
-        val modelCatalogState: LLMProviderEditModelCatalogState =
-            LLMProviderEditModelCatalogState.Idle,
+        val modelCatalogState: ModelCatalogState = ModelCatalogState.Idle,
         /** 当前模型的上下文检测进度和可采用的建议。 */
         val contextLimitState: LLMProviderEditContextLimitState = LLMProviderEditContextLimitState.Idle,
         /** 当前页面互斥展示的对话框状态。 */
@@ -97,23 +97,6 @@ sealed class LLMProviderEditTestState {
         /** 失败是否属于网络连接错误，用于按需展示局域网授权引导。 */
         val isNetworkFailure: Boolean = false,
     ) : LLMProviderEditTestState()
-}
-
-/** 模型目录查询的生命周期与可渲染结果。 */
-sealed class LLMProviderEditModelCatalogState {
-    data object Idle : LLMProviderEditModelCatalogState()
-
-    data object Loading : LLMProviderEditModelCatalogState()
-
-    data class Loaded(
-        /** 当前页或模型目录已经加载的模型列表。 */
-        val models: List<LLMAvailableModel>
-    ) : LLMProviderEditModelCatalogState()
-
-    data class Failed(
-        /** 导致当前失败状态的已分类异常。 */
-        val failure: LLMModelCatalogFailure
-    ) : LLMProviderEditModelCatalogState()
 }
 
 /** 预算字段旁的独立检测状态，查询结果在用户采用前不会写进表单。 */

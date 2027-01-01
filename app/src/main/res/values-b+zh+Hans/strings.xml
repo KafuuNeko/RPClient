@@ -2114,6 +2114,19 @@
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">设为默认</string>
     <string name="vector_verify_save">测试并保存</string>
+    <string name="vector_save_failed">保存失败</string>
+    <string name="vector_save_failed_http">保存失败（HTTP %1$d）</string>
+    <string name="vector_save_name">请填写向量化端点名称。</string>
+    <string name="vector_save_url">请填写 HTTP 或 HTTPS 地址，不要包含账号密码、查询参数或片段。</string>
+    <string name="vector_save_dimensions">维度请留空，或填写 1 到 4096 之间的整数。</string>
+    <string name="vector_save_endpoint">找不到接口或不支持该请求方式。请检查 Base URL 和模型 ID。</string>
+    <string name="vector_save_service">服务未接受请求，请检查接口配置和服务状态。</string>
+    <string name="vector_save_auth">请检查 API Key、自定义请求头和模型访问权限。</string>
+    <string name="vector_save_model">请确认模型支持向量化，并尝试将维度留空。</string>
+    <string name="vector_save_response">服务未返回有效向量，请确认接口兼容 OpenAI 的向量化协议。</string>
+    <string name="vector_save_dimension_mismatch">返回的维度与请求不符或超过 4096，请尝试留空或调低维度。</string>
+    <string name="vector_save_storage">无法在本机保存配置，请检查存储空间后重试。</string>
+    <string name="vector_save_changed">配置已变更，请从列表重新打开。</string>
     <string name="vector_auto">保存时自动更新索引</string>
     <string name="vector_auto_consent">保存或启用条目时，将新增或改动的向量化条目正文发送至 %1$s？即使关闭聊天召回，仍会自动更新索引。</string>
     <string name="vector_switch">将 %1$s 设为默认？有 %2$d 本世界书需要更新索引。切换后会保留旧索引，关闭聊天召回和自动索引。\n%3$s</string>
@@ -2202,7 +2215,6 @@
     <string name="vector_preset_siliconflow">硅基流动</string>
     <string name="vector_preset_dashscope">阿里云百炼</string>
     <string name="vector_preset_zhipu">智谱 AI</string>
-    <string name="vector_preset_models_hint">常用模型</string>
     <string name="vector_index_section">向量索引</string>
     <string name="vector_status_ready">向量 %1$d</string>
     <string name="vector_status_pending">待索引 %1$d</string>

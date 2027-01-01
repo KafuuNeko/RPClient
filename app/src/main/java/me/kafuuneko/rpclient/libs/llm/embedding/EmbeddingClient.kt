@@ -16,6 +16,9 @@ import me.kafuuneko.rpclient.libs.llm.LLMHttpStatusException
 import me.kafuuneko.rpclient.libs.llm.adapter.JsonMediaType
 import me.kafuuneko.rpclient.libs.llm.adapter.LLMResponseTooLargeException
 import me.kafuuneko.rpclient.libs.llm.adapter.await
+import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogInvalidResponseException
+import me.kafuuneko.rpclient.libs.llm.catalog.adapter.parseOpenAIModelCatalog
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -31,7 +34,11 @@ enum class VectorFailure {
     Timeout, Network, InvalidResponse, Dimension, Changed, Storage, Cancelled
 }
 
-internal class VectorException(val failure: VectorFailure) : Exception(failure.name)
+/** 仅保留失败分类与可公开的 HTTP 状态码，丢弃请求、响应及异常原文。 */
+internal class VectorException(
+    val failure: VectorFailure,
+    val httpStatus: Int? = null,
+) : Exception(failure.name)
 
 /** 将用户指定的服务根路径和完整地址归一到唯一的实际请求地址。 */
 internal fun embeddingUrl(value: String): String? {
@@ -46,6 +53,23 @@ internal fun embeddingUrl(value: String): String? {
     ) return null
     val path = url.encodedPath.trimEnd('/').removeSuffix("/embeddings")
     return url.newBuilder().encodedPath("$path/embeddings").build().toString()
+}
+
+/**
+ * 从规范化的向量请求地址派生同源目录，保留自建网关的完整路径前缀。
+ * @param url 已由 [embeddingUrl] 校验的向量化地址。
+ * @return 服务商专用目录或兼容协议的通用目录。
+ */
+internal fun embeddingCatalogUrl(url: String): String {
+    val base = url.removeSuffix("/embeddings")
+    return when (base) {
+        // OpenRouter 的通用目录默认只返回文本输出模型。
+        "https://openrouter.ai/api/v1" -> "$base/embeddings/models"
+        "https://api.siliconflow.cn/v1", "https://api.siliconflow.com/v1" ->
+            "$base/models?sub_type=embedding"
+
+        else -> "$base/models"
+    }
 }
 
 /** 自定义认证覆盖同名默认值，传输层头和最终请求地址由客户端控制。 */
@@ -83,6 +107,34 @@ class EmbeddingClient(shared: OkHttpClient) {
     private val mQuery = mClient.newBuilder()
         .callTimeout(QUERY_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS).build()
     private val mJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
+
+    /**
+     * 查询模型目录，使用向量请求相同的重定向限制和错误正文保护。
+     *
+     * @param url 已规范化的向量化地址。
+     * @param headers 与本次编辑目标绑定的请求头。
+     * @return 优先展示名称含向量化标记的模型，保留无法从名称推断能力的别名。
+     */
+    internal suspend fun listModels(url: String, headers: Headers): List<LLMAvailableModel> {
+        val request = Request.Builder()
+            .url(embeddingCatalogUrl(url))
+            .headers(headers)
+            .get()
+            .build()
+        // 目录与向量请求使用同一响应上限，但错误由目录选择器统一分类。
+        val raw = try {
+            mClient.await(request = request, maxBytes = MAX_RESPONSE, includeErrorBody = false)
+        } catch (_: LLMResponseTooLargeException) {
+            throw LLMModelCatalogInvalidResponseException()
+        }
+        currentCoroutineContext().ensureActive()
+        // 通用目录没有统一的能力字段，名称只用于排序，保存时再验证真实向量。
+        return parseOpenAIModelCatalog(raw = raw, includeExtendedMetadata = false)
+            .sortedByDescending { model ->
+                model.id.contains("embed", ignoreCase = true) ||
+                    model.displayName.contains("embed", ignoreCase = true)
+            }
+    }
 
     /**
      * 发送完整批次的向量化请求，并返回与输入顺序一致的单位向量列表。
@@ -145,7 +197,10 @@ class EmbeddingClient(shared: OkHttpClient) {
                 is IOException -> VectorFailure.Network
                 else -> VectorFailure.InvalidResponse
             }
-            throw VectorException(failure)
+            throw VectorException(
+                failure = failure,
+                httpStatus = (error as? LLMHttpStatusException)?.statusCode
+            )
         }
     }
 

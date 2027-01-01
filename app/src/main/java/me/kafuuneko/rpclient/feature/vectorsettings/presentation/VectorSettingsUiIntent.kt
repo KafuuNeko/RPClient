@@ -16,7 +16,15 @@ sealed class VectorSettingsUiIntent {
         val defaultName: String,
     ) : VectorSettingsUiIntent()
 
-    data class SelectSuggestedModel(val model: String) : VectorSettingsUiIntent()
+    data object QueryModels : VectorSettingsUiIntent()
+
+    data object CancelModelQuery : VectorSettingsUiIntent()
+
+    data object ShowModelPicker : VectorSettingsUiIntent()
+
+    data class ChangeModelSearch(val value: String) : VectorSettingsUiIntent()
+
+    data class SelectAvailableModel(val modelId: String) : VectorSettingsUiIntent()
 
     data class SelectDefault(val id: String) : VectorSettingsUiIntent()
 

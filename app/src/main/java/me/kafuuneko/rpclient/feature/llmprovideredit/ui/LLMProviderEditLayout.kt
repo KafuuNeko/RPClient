@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -57,7 +56,6 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CardDefaults
@@ -66,7 +64,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -107,13 +104,11 @@ import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEdi
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditLoadState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditMode
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditContextLimitState
-import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditModelCatalogState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditRequestExtensionsState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditTestState
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiIntent
 import me.kafuuneko.rpclient.feature.llmprovideredit.presentation.LLMProviderEditUiState
 import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogFailure
-import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimit
 import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMModelContextLimitKind
 import me.kafuuneko.rpclient.libs.llm.model.ImageInputSetting
@@ -127,21 +122,21 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptPostProcessingMode
 import me.kafuuneko.rpclient.libs.room.entity.MAX_TOKEN_ESTIMATE_RESERVE_PERCENT
 import me.kafuuneko.rpclient.libs.room.entity.MIN_TOKEN_ESTIMATE_RESERVE_PERCENT
 import me.kafuuneko.rpclient.model.LocalNetworkBannerState
+import me.kafuuneko.rpclient.model.ModelCatalogState
 import me.kafuuneko.rpclient.model.TokenPreset
 import me.kafuuneko.rpclient.ui.dialog.AppCodeEditorDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
-import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.dialog.AppInputDialog
-import me.kafuuneko.rpclient.ui.dialog.DialogBadgeTone
 import me.kafuuneko.rpclient.ui.theme.AccentEmeraldColor
 import me.kafuuneko.rpclient.ui.theme.AppTheme
 import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
 import me.kafuuneko.rpclient.ui.widgets.LocalNetworkAccessBanner
+import me.kafuuneko.rpclient.ui.widgets.ModelCatalogField
+import me.kafuuneko.rpclient.ui.widgets.ModelPickerDialog
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpLazyColumn
-import me.kafuuneko.rpclient.ui.widgets.RpMetaRow
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip as FilterChip
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedButton as OutlinedButton
 import me.kafuuneko.rpclient.ui.widgets.PageOutlinedTextField as OutlinedTextField
@@ -150,6 +145,7 @@ import me.kafuuneko.rpclient.ui.widgets.RpPanel as Panel
 import me.kafuuneko.rpclient.ui.widgets.RpSectionHeader
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
 import me.kafuuneko.rpclient.ui.widgets.generalContentBackground
+import me.kafuuneko.rpclient.ui.widgets.modelCatalogFailureText
 import me.kafuuneko.rpclient.ui.widgets.pageCanvasColor
 import me.kafuuneko.rpclient.ui.widgets.pageFilterChipColors
 import me.kafuuneko.rpclient.ui.widgets.pageSliderColors
@@ -332,7 +328,7 @@ private fun BasicPanel(
     form: LLMProviderEditForm,
     localNetworkBannerState: LocalNetworkBannerState,
     canCreateApiKey: Boolean,
-    modelCatalogState: LLMProviderEditModelCatalogState,
+    modelCatalogState: ModelCatalogState,
     emit: LLMProviderEditUiIntent.() -> Unit,
 ) {
     Panel {
@@ -372,11 +368,14 @@ private fun BasicPanel(
             onClear = { LLMProviderEditUiIntent.ClearApiKey.emit() },
             onKeepExisting = { LLMProviderEditUiIntent.KeepExistingApiKey.emit() },
         )
-        ModelField(
+        ModelCatalogField(
             value = form.model,
             catalogState = modelCatalogState,
             showLocalNetworkHint = localNetworkBannerState is LocalNetworkBannerState.Visible,
-            emit = emit,
+            onValueChange = { LLMProviderEditUiIntent.ChangeModel(it).emit() },
+            onQuery = { LLMProviderEditUiIntent.QueryModels.emit() },
+            onCancel = { LLMProviderEditUiIntent.CancelModelQuery.emit() },
+            onShowPicker = { LLMProviderEditUiIntent.ShowModelPicker.emit() },
         )
         ToolCallingCapabilityField(form.toolCallingSetting) {
             LLMProviderEditUiIntent.ChangeToolCalling(
@@ -497,196 +496,6 @@ private fun ImageInputCapabilityField(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ModelField(
-    value: String,
-    catalogState: LLMProviderEditModelCatalogState,
-    showLocalNetworkHint: Boolean,
-    emit: LLMProviderEditUiIntent.() -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(
-            modifier = Modifier
-                .fillMaxWidth()
-                .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = true),
-            value = value,
-            onValueChange = { text ->
-                LLMProviderEditUiIntent.ChangeModel(text).emit()
-            },
-            label = { Text(stringResource(R.string.model_name)) },
-            singleLine = true,
-            trailingIcon = {
-                val loading = catalogState is LLMProviderEditModelCatalogState.Loading
-                IconButton(
-                    onClick = {
-                        if (loading) {
-                            LLMProviderEditUiIntent.CancelModelQuery.emit()
-                        } else {
-                            LLMProviderEditUiIntent.QueryModels.emit()
-                        }
-                    },
-                ) {
-                    Icon(
-                        imageVector = if (loading) {
-                            Icons.Rounded.Close
-                        } else {
-                            Icons.Rounded.Refresh
-                        },
-                        contentDescription = stringResource(
-                            id = if (loading) {
-                                R.string.cancel_model_query
-                            } else {
-                                R.string.query_models
-                            },
-                        ),
-                    )
-                }
-            },
-            shape = RoundedCornerShape(12.dp),
-        )
-        ModelCatalogSupportingView(
-            state = catalogState,
-            showLocalNetworkHint = showLocalNetworkHint,
-            emit = emit,
-        )
-    }
-}
-
-@Composable
-private fun ModelCatalogSupportingView(
-    state: LLMProviderEditModelCatalogState,
-    showLocalNetworkHint: Boolean,
-    emit: LLMProviderEditUiIntent.() -> Unit,
-) {
-    when (state) {
-        LLMProviderEditModelCatalogState.Idle -> Unit
-
-        LLMProviderEditModelCatalogState.Loading -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(start = 4.dp),
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                )
-                Text(
-                    text = stringResource(R.string.querying_models),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-
-        is LLMProviderEditModelCatalogState.Loaded -> {
-            // 空目录仍可手动填写模型，无需打开选择器。
-            if (state.models.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.no_available_models_returned),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            } else {
-                ModelCatalogPickerShortcut(
-                    modelCount = state.models.size,
-                    onClick = { LLMProviderEditUiIntent.ShowModelPicker.emit() },
-                )
-            }
-        }
-
-        is LLMProviderEditModelCatalogState.Failed -> {
-            // 目录请求失败时，根据当前授权状态补充局域网提示。
-            Text(
-                text = modelCatalogFailureText(
-                    failure = state.failure,
-                    showLocalNetworkHint = showLocalNetworkHint,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(start = 4.dp),
-            )
-        }
-    }
-}
-
-/** 将非空模型目录呈现为可点击的选模入口。 */
-@Composable
-private fun ModelCatalogPickerShortcut(modelCount: Int, onClick: () -> Unit) {
-    // 点击整张卡片即可进入列表，图标与模型数量共享同一操作。
-    AppSurface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-        border = BorderStroke(
-            width = 0.5.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = stringResource(
-                    R.string.available_models_found,
-                    modelCount,
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                modifier = Modifier.size(16.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun modelCatalogFailureText(
-    failure: LLMModelCatalogFailure,
-    showLocalNetworkHint: Boolean,
-): String {
-    // 只展示可操作的错误分类和状态码，避免透出服务端响应正文。
-    return when (failure) {
-        LLMModelCatalogFailure.Unauthorized -> stringResource(R.string.generation_error_unauthorized)
-        LLMModelCatalogFailure.Forbidden -> stringResource(R.string.generation_error_forbidden)
-        LLMModelCatalogFailure.RateLimited -> stringResource(R.string.generation_error_rate_limited)
-        LLMModelCatalogFailure.UnsupportedEndpoint -> stringResource(R.string.model_query_unsupported)
-        LLMModelCatalogFailure.Network -> stringResource(
-            id = if (showLocalNetworkHint) {
-                R.string.generation_error_network_lan_hint
-            } else {
-                R.string.generation_error_network
-            },
-        )
-
-        LLMModelCatalogFailure.InvalidResponse -> stringResource(R.string.model_query_invalid_response)
-        is LLMModelCatalogFailure.HttpFailure -> stringResource(
-            R.string.generation_error_http,
-            failure.statusCode,
-        )
-
-        LLMModelCatalogFailure.Unknown -> stringResource(R.string.model_query_failed)
     }
 }
 
@@ -1243,16 +1052,6 @@ private fun contextLimitKindText(kind: LLMModelContextLimitKind): String {
         LLMModelContextLimitKind.Input -> R.string.model_context_kind_input
     }
     return stringResource(label)
-}
-
-@Composable
-private fun contextLimitText(limit: LLMModelContextLimit): String {
-    val label = when (limit.kind) {
-        LLMModelContextLimitKind.Runtime -> R.string.model_context_runtime
-        LLMModelContextLimitKind.Model -> R.string.model_context_tokens
-        LLMModelContextLimitKind.Input -> R.string.model_context_input
-    }
-    return stringResource(label, limit.tokens)
 }
 
 @Composable
@@ -1931,122 +1730,13 @@ private fun DialogSwitch(
         }
 
         is LLMProviderEditDialogState.ModelPicker -> ModelPickerDialog(
-            state = dialogState,
-            emit = emit,
+            searchQuery = dialogState.searchQuery,
+            models = dialogState.items,
+            onSearch = { LLMProviderEditUiIntent.ChangeModelSearch(it).emit() },
+            onSelect = { LLMProviderEditUiIntent.SelectAvailableModel(it).emit() },
+            onDismiss = { LLMProviderEditUiIntent.DismissDialog.emit() },
         )
     }
-}
-
-@Composable
-private fun ModelPickerDialog(
-    state: LLMProviderEditDialogState.ModelPicker,
-    emit: LLMProviderEditUiIntent.() -> Unit,
-) {
-    AppDialogScaffold(
-        onDismissRequest = { LLMProviderEditUiIntent.DismissDialog.emit() },
-        title = stringResource(R.string.choose_model),
-        badgeIcon = Icons.Rounded.Search,
-        badgeTone = DialogBadgeTone.Primary,
-        confirmText = "",
-        onConfirm = null,
-        dismissText = stringResource(R.string.cancel),
-        onDismiss = { LLMProviderEditUiIntent.DismissDialog.emit() },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = { text ->
-                    LLMProviderEditUiIntent.ChangeModelSearch(text).emit()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .generalContentBackground(shape = RoundedCornerShape(12.dp), hasLabel = true),
-                label = { Text(stringResource(R.string.search_models)) },
-                leadingIcon = {
-                    Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-            )
-            if (state.items.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.no_matching_models),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-            } else {
-                RpLazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(
-                        items = state.items,
-                        key = { llmAvailableModel -> llmAvailableModel.id }) { model ->
-                        ModelPickerItem(model, emit)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelPickerItem(
-    model: LLMAvailableModel,
-    emit: LLMProviderEditUiIntent.() -> Unit,
-) {
-    AppSurface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                onClick = {
-                    LLMProviderEditUiIntent.SelectAvailableModel(model.id).emit()
-                },
-            ),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = model.displayName,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (model.displayName != model.id) {
-                Text(
-                    text = model.id,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-                )
-            }
-            ModelMetadataPills(model)
-        }
-    }
-}
-
-/** 在模型选择列表项中以紧凑元信息胶囊展示上下文上限与最大输出额度。 */
-@Composable
-private fun ModelMetadataPills(model: LLMAvailableModel) {
-    val metadata = listOfNotNull(
-        model.contextLimit?.let { contextLimitText(it) },
-        model.maxOutputTokens?.let { stringResource(R.string.model_max_output_tokens, it) },
-    )
-    if (metadata.isEmpty()) return
-    Spacer(modifier = Modifier.height(4.dp))
-    RpMetaRow(items = metadata)
 }
 
 @Composable

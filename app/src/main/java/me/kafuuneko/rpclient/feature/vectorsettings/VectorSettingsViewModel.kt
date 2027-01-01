@@ -1,9 +1,12 @@
 package me.kafuuneko.rpclient.feature.vectorsettings
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.viewModelScope
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.kafuuneko.rpclient.R
@@ -23,6 +26,8 @@ import me.kafuuneko.rpclient.libs.AppModel
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
+import me.kafuuneko.rpclient.libs.llm.catalog.classifyModelCatalogFailure
+import me.kafuuneko.rpclient.libs.llm.embedding.MAX_DIMENSION
 import me.kafuuneko.rpclient.libs.llm.embedding.VectorException
 import me.kafuuneko.rpclient.libs.llm.embedding.VectorFailure
 import me.kafuuneko.rpclient.libs.llm.embedding.embeddingHeaders
@@ -32,6 +37,9 @@ import me.kafuuneko.rpclient.libs.vector.VectorIndexManager
 import me.kafuuneko.rpclient.libs.vector.VectorOptions
 import me.kafuuneko.rpclient.libs.vector.VectorProfile
 import me.kafuuneko.rpclient.libs.vector.VectorRepository
+import me.kafuuneko.rpclient.model.ModelCatalogState
+import me.kafuuneko.rpclient.model.filterForSearch
+import me.kafuuneko.rpclient.ui.widgets.vectorFailureLabel
 import okhttp3.Headers
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -49,6 +57,7 @@ class VectorSettingsViewModel :
     ), KoinComponent {
     private val mRepository by inject<VectorRepository>()
     private val mIndex by inject<VectorIndexManager>()
+    private var mModelCatalogJob: Job? = null
     private var mHeaders: Headers? = null
     private lateinit var mCatalog: VectorCatalog
     private var mSource: VectorProfile? = null
@@ -84,6 +93,7 @@ class VectorSettingsViewModel :
     }
 
     private fun leave(state: Normal) {
+        cancelModelQuery()
         mHeaders = null
         mSource = null
         mAppliedPresetName = null
@@ -135,7 +145,7 @@ class VectorSettingsViewModel :
     }
 
     /**
-     * 新建向量化端点时套用平台预设模板，自动填入标准地址与推荐模型。
+     * 新建向量化端点时套用平台预设模板，自动填入名称与标准地址。
      *
      * 规则与安全约束：
      * - 仅在新建模式且无进行中任务时触发，避免误改已有端点配置。
@@ -148,6 +158,7 @@ class VectorSettingsViewModel :
     private fun onApplyPreset(intent: VectorSettingsUiIntent.ApplyPreset) {
         val state = idle()?.takeIf { it.page == VectorPage.Editor && it.isCreating } ?: return
         val preset = intent.preset
+        if (preset == state.activePreset && state.form.url == preset.baseUrl) return
         val isCustom = preset == VectorProviderPreset.Custom
         val targetName = if (isCustom) {
             ""
@@ -159,45 +170,111 @@ class VectorSettingsViewModel :
         val shouldReplaceName = currentName.isBlank() ||
             (mAppliedPresetName != null && currentName == mAppliedPresetName)
         val nextName = if (shouldReplaceName) targetName else currentName
-        val nextForm = VectorForm(
-            name = nextName,
-            url = preset.baseUrl,
-            model = preset.defaultModel,
-            dimensions = "",
-        )
+        val nextForm = VectorForm(name = nextName, url = preset.baseUrl)
         val nextAddress = embeddingUrl(nextForm.url)
-        // 目标地址变更时清空临时凭据，避免将旧平台密钥发送给新平台。
+        // 新平台不继承旧模型、维度、目录或凭据。
+        cancelModelQuery()
         if (state.address != nextAddress) mHeaders = null
-        val nextCredentials = if (mHeaders == null) CredentialState.Empty else state.credentials
         mAppliedPresetName = if (shouldReplaceName && targetName.isNotEmpty()) targetName else null
-        val hasDraft = nextForm.name.isNotBlank() ||
-            nextForm.url.isNotBlank() ||
-            nextForm.model.isNotBlank() ||
-            nextForm.dimensions.isNotBlank() ||
-            mHeaders != null
         state.copy(
             activePreset = preset,
             form = nextForm,
             address = nextAddress,
-            credentials = nextCredentials,
-            dirty = hasDraft,
+            credentials = if (mHeaders == null) CredentialState.Empty else state.credentials,
+            modelCatalogState = ModelCatalogState.Idle,
+            dirty = nextName.isNotBlank() || nextAddress != null || mHeaders != null,
             failure = null,
         ).setup()
     }
 
+    /** 使用当前草稿查询目录，无需预填模型名称或先保存连接。 */
+    @UiIntentObserver(VectorSettingsUiIntent.QueryModels::class)
+    private fun onQueryModels() {
+        val state = idle()?.takeIf { it.page == VectorPage.Editor && it.dialog == null } ?: return
+        if (state.address == null || state.modelCatalogState is ModelCatalogState.Loading) return
+        // 固定本次查询的连接和认证草稿，避免后台读取后续编辑值。
+        val source = mSource
+        val headers = mHeaders
+        state.copy(modelCatalogState = ModelCatalogState.Loading, failure = null).setup()
+        mModelCatalogJob = viewModelScope.launch {
+            val result = try {
+                val models = mRepository.listModels(
+                    source = source,
+                    url = state.form.url,
+                    headers = headers,
+                )
+                ModelCatalogState.Loaded(models)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: VectorException) {
+                ensureActive()
+                idle()?.copy(modelCatalogState = ModelCatalogState.Idle, failure = error.failure)
+                    ?.setup()
+                return@launch
+            } catch (error: Exception) {
+                ensureActive()
+                val failure = classifyModelCatalogFailure(error) ?: return@launch
+                ModelCatalogState.Failed(failure)
+            }
+            // 等待期间允许继续编辑，只合并目录，取消的请求不得覆盖新连接。
+            ensureActive()
+            idle()?.copy(modelCatalogState = result)?.setup()
+        }
+    }
+
+    /** 取消目录查询，不改变用户已经填写的模型。 */
+    @UiIntentObserver(VectorSettingsUiIntent.CancelModelQuery::class)
+    private fun onCancelModelQuery() {
+        val state = idle()?.takeIf { it.modelCatalogState is ModelCatalogState.Loading } ?: return
+        cancelModelQuery()
+        state.copy(modelCatalogState = ModelCatalogState.Idle).setup()
+    }
+
+    private fun cancelModelQuery() {
+        mModelCatalogJob?.cancel()
+        mModelCatalogJob = null
+    }
+
+    /** 从已拉取的完整目录打开选择器，重复打开无需重新请求。 */
+    @UiIntentObserver(VectorSettingsUiIntent.ShowModelPicker::class)
+    private fun onShowModelPicker() {
+        val state = idle()?.takeIf { it.page == VectorPage.Editor && it.dialog == null } ?: return
+        val catalog = state.modelCatalogState as? ModelCatalogState.Loaded ?: return
+        if (catalog.models.isEmpty()) return
+        state.copy(dialog = VectorDialog.ModelPicker(searchQuery = "", items = catalog.models))
+            .setup()
+    }
+
     /**
-     * 点选当前平台预设的推荐模型快捷标签，填入对应模型标识。
-     *
-     * @param intent 用户点选的推荐模型标识。
+     * 按模型名称或标识筛选当前目录。
+     * @param intent 用户输入的关键词。
      */
-    @UiIntentObserver(VectorSettingsUiIntent.SelectSuggestedModel::class)
-    private fun onSelectSuggestedModel(intent: VectorSettingsUiIntent.SelectSuggestedModel) {
-        val state = idle()?.takeIf { it.page == VectorPage.Editor && it.isCreating } ?: return
-        val model = intent.model.trim()
-        if (model.isEmpty() || state.form.model == model) return
+    @UiIntentObserver(VectorSettingsUiIntent.ChangeModelSearch::class)
+    private fun onChangeModelSearch(intent: VectorSettingsUiIntent.ChangeModelSearch) {
+        val state = idle() ?: return
+        val dialog = state.dialog as? VectorDialog.ModelPicker ?: return
+        val catalog = state.modelCatalogState as? ModelCatalogState.Loaded ?: return
         state.copy(
-            form = state.form.copy(model = model),
-            dirty = true,
+            dialog = dialog.copy(
+                searchQuery = intent.value,
+                items = catalog.models.filterForSearch(intent.value),
+            ),
+        ).setup()
+    }
+
+    /**
+     * 只接收当前选择器内的条目，重复选择同一模型不使已验证配置变脏。
+     * @param intent 用户选中的模型标识。
+     */
+    @UiIntentObserver(VectorSettingsUiIntent.SelectAvailableModel::class)
+    private fun onSelectAvailableModel(intent: VectorSettingsUiIntent.SelectAvailableModel) {
+        val state = idle() ?: return
+        val dialog = state.dialog as? VectorDialog.ModelPicker ?: return
+        if (dialog.items.none { it.id == intent.modelId }) return
+        state.copy(
+            form = state.form.copy(model = intent.modelId),
+            dirty = state.dirty || state.form.model != intent.modelId,
+            dialog = null,
             failure = null,
         ).setup()
     }
@@ -267,7 +344,11 @@ class VectorSettingsViewModel :
         }
         val address = embeddingUrl(form.url)
         // 修改目的地后不携带之前编辑的认证值，避免误发给其他服务器。
-        if (state.address != address) mHeaders = null
+        val addressChanged = state.address != address
+        if (addressChanged) {
+            cancelModelQuery()
+            mHeaders = null
+        }
         val credentials = if (address != mSource?.url && mSource?.encryptedHeaders != null) {
             CredentialState.Clear
         } else {
@@ -276,6 +357,7 @@ class VectorSettingsViewModel :
         state.copy(
             form = form,
             activePreset = VectorProviderPreset.matchByAddress(address),
+            modelCatalogState = if (addressChanged) ModelCatalogState.Idle else state.modelCatalogState,
             dirty = true,
             address = address,
             failure = null,
@@ -306,8 +388,10 @@ class VectorSettingsViewModel :
             return
         }
         // 认证信息只在内存中停留到提交或离开表单。
+        cancelModelQuery()
         mHeaders = headers
         state.copy(
+            modelCatalogState = ModelCatalogState.Idle,
             dirty = true,
             dialog = null,
             failure = null,
@@ -318,7 +402,20 @@ class VectorSettingsViewModel :
     /** 保存端点配置；修改当前生效默认连接前弹窗提醒缓存与授权变更。 */
     @UiIntentObserver(VectorSettingsUiIntent.Save::class)
     private fun onSave() {
-        val state = idle()?.takeIf { it.page == VectorPage.Editor } ?: return
+        val editor = idle()?.takeIf { it.page == VectorPage.Editor && it.dialog == null } ?: return
+        // 保存接管连接，验证失败时也不能恢复到已取消的加载状态。
+        val state = if (editor.modelCatalogState is ModelCatalogState.Loading) {
+            cancelModelQuery()
+            editor.copy(modelCatalogState = ModelCatalogState.Idle)
+        } else {
+            editor
+        }
+        // 先说明需要修正的字段，避免无效草稿触发清除索引的确认。
+        val invalid = state.validationError()
+        if (invalid != null) {
+            state.copy(dialog = VectorDialog.SaveFailed(invalid), failure = null).setup()
+            return
+        }
         // 复测、改名和复制不会主动清空默认连接的索引。
         val source = mSource
         val replace = source != null
@@ -331,18 +428,27 @@ class VectorSettingsViewModel :
         if (replace) state.copy(dialog = VectorDialog.Replace).setup() else saveProfile(state)
     }
 
-    /** 空维度交由服务选择，其他非法输入留给仓库统一拒绝。 */
+    /** 按表单顺序返回首个无效字段的提示，维度留空时由服务端决定。 */
+    @StringRes
+    private fun Normal.validationError(): Int? = when {
+        form.name.isBlank() -> R.string.vector_save_name
+        form.url.isBlank() -> R.string.base_url_empty
+        address == null -> R.string.vector_save_url
+        form.model.isBlank() -> R.string.model_name_empty
+        form.dimensions.isNotBlank() && (form.dimensions.toIntOrNull() ?: 0) !in 1..MAX_DIMENSION ->
+            R.string.vector_save_dimensions
+
+        else -> null
+    }
+
+    /** 仅在本地校验通过后提交，仓库仍负责验证实际请求及返回维度。 */
     private fun saveProfile(state: Normal) {
         val form = state.form
         val options = VectorOptions(
             name = form.name,
             url = form.url,
             model = form.model,
-            dimensions = if (form.dimensions.isBlank()) {
-                null
-            } else {
-                form.dimensions.toIntOrNull() ?: 0
-            },
+            dimensions = form.dimensions.toIntOrNull(),
         )
         perform(state = state, page = VectorPage.Profiles, notify = true) {
             mRepository.saveProfile(mSource, options, mHeaders, duplicate = mDuplicate)
@@ -536,7 +642,13 @@ class VectorSettingsViewModel :
     /** 放弃本次确认。 */
     @UiIntentObserver(VectorSettingsUiIntent.Dismiss::class)
     private fun onDismiss() {
-        getOrNull<Normal>()?.takeUnless { it.busy }?.copy(dialog = null)?.setup()
+        val state = idle() ?: return
+        // 旧连接已被外部替换，提示用户后再销毁失效的认证草稿并刷新列表。
+        if ((state.dialog as? VectorDialog.SaveFailed)?.reloadProfiles == true) {
+            perform(Normal(page = VectorPage.Profiles, budget = readBudgetState())) {}
+            return
+        }
+        state.copy(dialog = null).setup()
     }
 
     private fun savedCredentials() =
@@ -577,6 +689,34 @@ class VectorSettingsViewModel :
         )
     }
 
+    /**
+     * 将固定文本测试的失败转成可操作的提示，不复用索引任务的正文长度建议。
+     * @param failure 向量请求或本地存储的失败类别。
+     * @param status 服务实际返回的 HTTP 状态码，没有收到响应时为空。
+     * @return 只含脱敏信息的保存失败弹窗。
+     */
+    private fun saveFailureDialog(failure: VectorFailure, status: Int?): VectorDialog.SaveFailed {
+        // HTTP 错误有服务端响应，与无法建立连接的网络异常分开展示。
+        val reason = when {
+            status == 404 || status == 405 -> R.string.vector_save_endpoint
+            failure == VectorFailure.Network && status != null -> R.string.vector_save_service
+            failure == VectorFailure.Credentials || failure == VectorFailure.Unauthorized ||
+                failure == VectorFailure.Forbidden -> R.string.vector_save_auth
+
+            failure == VectorFailure.Input -> R.string.vector_save_model
+            failure == VectorFailure.InvalidResponse -> R.string.vector_save_response
+            failure == VectorFailure.Dimension -> R.string.vector_save_dimension_mismatch
+            failure == VectorFailure.Storage -> R.string.vector_save_storage
+            failure == VectorFailure.Changed -> R.string.vector_save_changed
+            else -> failure.vectorFailureLabel()
+        }
+        return VectorDialog.SaveFailed(
+            reasonRes = reason,
+            httpStatus = status,
+            reloadProfiles = failure == VectorFailure.Changed,
+        )
+    }
+
     /** 后台执行读写或固定文本测试，验证失败时保留编辑草稿。 */
     private fun perform(
         state: Normal,
@@ -605,8 +745,13 @@ class VectorSettingsViewModel :
             } catch (error: Exception) {
                 // 旧修订失效时重新读取，不把过时的凭据草稿转移到其他连接。
                 if (!isStateOf<Normal>()) return@launch
-                val failure = (error as? VectorException)?.failure ?: VectorFailure.Storage
-                if (failure == VectorFailure.Changed) {
+                val vectorError = error as? VectorException
+                val failure = vectorError?.failure ?: VectorFailure.Storage
+                if (state.page == VectorPage.Editor) {
+                    val dialog =
+                        saveFailureDialog(failure = failure, status = vectorError?.httpStatus)
+                    state.copy(dialog = dialog, failure = null).setup()
+                } else if (failure == VectorFailure.Changed) {
                     perform(Normal(page = mRoot, budget = readBudgetState())) {}
                 } else {
                     state.copy(dialog = null, failure = failure).setup()

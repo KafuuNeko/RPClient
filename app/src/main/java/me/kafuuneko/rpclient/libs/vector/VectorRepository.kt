@@ -10,6 +10,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.embedding.EmbeddingClient
 import me.kafuuneko.rpclient.libs.llm.embedding.MAX_DIMENSION
 import me.kafuuneko.rpclient.libs.llm.embedding.VectorException
@@ -62,6 +63,32 @@ internal class VectorRepository(
     suspend fun catalog() = mDb.withTransaction { VectorCatalog(settings(), mDao.profiles()) }
 
     /**
+     * 查询未保存草稿的模型目录，不写入配置或触发索引更新。
+     *
+     * @param source 当前编辑或复制的原始连接。
+     * @param url 表单中的服务地址。
+     * @param headers 临时认证草稿，空集合表示明确清空。
+     * @return 当前地址可查询到的模型。
+     */
+    suspend fun listModels(
+        source: VectorProfile?,
+        url: String,
+        headers: Headers?,
+    ): List<LLMAvailableModel> = withContext(Dispatchers.IO) {
+        val address = embeddingUrl(url) ?: throw VectorException(VectorFailure.InvalidSettings)
+        verifySource(source)
+        val auth = resolveHeaders(source = source, url = address, headers = headers)
+        mClient.listModels(url = address, headers = auth)
+    }
+
+    /** 查询与测试共用认证规则，只有同一目标且未重新绑定时才解密旧凭据。 */
+    private fun resolveHeaders(source: VectorProfile?, url: String, headers: Headers?): Headers {
+        if (headers != null) return headers
+        if (source == null || source.url != url) return Headers.Builder().build()
+        return decrypt(source)
+    }
+
+    /**
      * 使用固定文本验证草稿，通过后才替换连接。失败保留原配置。
      *
      * @param source 编辑或复制时选中的原始连接，新增时为空。
@@ -82,8 +109,7 @@ internal class VectorRepository(
         ) throw VectorException(VectorFailure.InvalidSettings)
         // 地址改变后绝不继承旧服务凭据。复制同地址的配置时用新随机数重新加密。
         val original = source?.takeUnless { duplicate }
-        val inherited = source?.takeIf { it.url == url && headers == null }
-        val auth = headers ?: inherited?.let { decrypt(it) } ?: Headers.Builder().build()
+        val auth = resolveHeaders(source = source, url = url, headers = headers)
         val credentials = nonce()
         val encrypted = if (auth.size == 0) null else encrypt(auth, credentials)
         verifySource(source)
@@ -94,7 +120,8 @@ internal class VectorRepository(
         ).single().size
 
         // 仅改名或复测同一连接保留索引。实际请求参数变化时清理该连接的旧空间。
-        val reuse = original != null && inherited != null && original.model == model &&
+        val reuse = original != null && original.url == url && headers == null &&
+            original.model == model &&
             original.dimensions == options.dimensions && original.actualDimension == dimension
         val profile = VectorProfile(
             profileId = original?.profileId ?: nonce(),

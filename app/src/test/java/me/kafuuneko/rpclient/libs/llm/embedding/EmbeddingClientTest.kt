@@ -13,6 +13,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import me.kafuuneko.rpclient.libs.llm.LLMHttpStatusException
+import me.kafuuneko.rpclient.libs.llm.catalog.LLMModelCatalogFailure
+import me.kafuuneko.rpclient.libs.llm.catalog.classifyModelCatalogFailure
 import okhttp3.OkHttpClient
 import okio.buffer
 import okio.source
@@ -96,7 +99,8 @@ class EmbeddingClientTest {
             }
         }
         val body = if (contentLength > 0) input.readUtf8(contentLength) else ""
-        if (path != "/v1/embeddings") {
+        val catalogRequest = path == "/v1/models" && requestLine.startsWith("GET ")
+        if (!catalogRequest && path != "/v1/embeddings") {
             writeResponse(client, status = 404, bytes = ByteArray(0), location = null)
             return
         }
@@ -140,6 +144,55 @@ class EmbeddingClientTest {
         assertNull(embeddingUrl("https://a:b@example.invalid/v1"))
         assertNull(embeddingUrl("file:///tmp"))
         assertEquals(0, embeddingHeaders("", "").size)
+    }
+
+    /** 专用目录只命中官方目标，自建网关仍保留自己的前缀和主机。 */
+    @Test
+    fun catalogKeepsTheConfiguredDestination() {
+        assertEquals(
+            "https://openrouter.ai/api/v1/embeddings/models",
+            embeddingCatalogUrl("https://openrouter.ai/api/v1/embeddings"),
+        )
+        assertEquals(
+            "https://api.siliconflow.cn/v1/models?sub_type=embedding",
+            embeddingCatalogUrl("https://api.siliconflow.cn/v1/embeddings"),
+        )
+        val proxy = "https://example.invalid/proxy/openrouter.ai/api/v1"
+        assertEquals("$proxy/models", embeddingCatalogUrl("$proxy/embeddings"))
+    }
+
+    /** 混合目录优先显示向量模型，保留私有别名，认证覆盖规则与向量请求一致。 */
+    @Test
+    fun catalogRetainsAliasesAndHonorsCustomAuth() = runBlocking {
+        mBody = """{"data":[{"id":"alias"},{"id":"x","name":"Embedding"},{"id":"x"},{"id":" " }]}"""
+        val models = mClient.listModels(
+            url = mUrl,
+            headers = embeddingHeaders("unused", "Authorization: Custom"),
+        )
+        assertEquals(listOf("x", "alias"), models.map { it.id })
+        assertEquals(listOf("Custom"), mAuth)
+        assertEquals("", mRequests.single())
+    }
+
+    /** 禁止跟随目录重定向，错误分类与诊断异常均不包含服务端回显。 */
+    @Test
+    fun catalogRejectsRedirectsAndDiscardsErrorBodies() = runBlocking {
+        mBody = "private fixture"
+        val cases = mapOf(
+            307 to LLMModelCatalogFailure.HttpFailure(307),
+            401 to LLMModelCatalogFailure.Unauthorized,
+            404 to LLMModelCatalogFailure.UnsupportedEndpoint,
+        )
+        // 夹具会将重定向指回向量接口，若误跟随则请求计数会增加。
+        for ((status, failure) in cases) {
+            mStatus = status
+            val error = runCatching {
+                mClient.listModels(url = mUrl, headers = embeddingHeaders("", ""))
+            }.exceptionOrNull() as LLMHttpStatusException
+            assertEquals("", error.responseDetail)
+            assertEquals(failure, classifyModelCatalogFailure(error))
+        }
+        assertEquals(cases.size, mRequests.size)
     }
 
     /** 验证批次还原、浮点编码和认证覆盖。 */
@@ -188,11 +241,18 @@ class EmbeddingClientTest {
             403 to VectorFailure.Forbidden,
             429 to VectorFailure.RateLimited,
             307 to VectorFailure.Network,
+            404 to VectorFailure.Network,
+            503 to VectorFailure.Network,
             400 to VectorFailure.Input
         )
         for ((code, reason) in cases) {
             mStatus = code
-            assertEquals(reason, failure { request() })
+            // 保存弹窗需要原始状态码区分服务错误，异常本身仍不能携带错误正文。
+            val error = runCatching { request() }.exceptionOrNull() as VectorException
+            assertEquals(reason, error.failure)
+            assertEquals(code, error.httpStatus)
+            assertFalse(error.message.orEmpty().contains(mBody))
+            assertNull(error.cause)
         }
         assertEquals(cases.size, mRequests.size)
     }

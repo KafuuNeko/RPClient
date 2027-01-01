@@ -2137,6 +2137,19 @@
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">Usar por defecto</string>
     <string name="vector_verify_save">Probar y guardar</string>
+    <string name="vector_save_failed">No se pudo guardar</string>
+    <string name="vector_save_failed_http">No se pudo guardar (HTTP %1$d)</string>
+    <string name="vector_save_name">Introduce un nombre para el endpoint.</string>
+    <string name="vector_save_url">Usa una URL HTTP o HTTPS sin credenciales, parámetros de consulta ni fragmentos.</string>
+    <string name="vector_save_dimensions">Deja las dimensiones en blanco o introduce un número entero del 1 al 4096.</string>
+    <string name="vector_save_endpoint">No se encontró el endpoint o no admite el método. Revisa la URL base y el ID del modelo.</string>
+    <string name="vector_save_service">El servicio rechazó la solicitud. Revisa el endpoint y el estado del servicio.</string>
+    <string name="vector_save_auth">Comprueba la clave de API, las cabeceras personalizadas y el acceso al modelo.</string>
+    <string name="vector_save_model">Comprueba que el modelo admita embeddings y prueba a dejar las dimensiones en blanco.</string>
+    <string name="vector_save_response">No se recibió un vector válido. Comprueba que el endpoint sea compatible con la API de embeddings de OpenAI.</string>
+    <string name="vector_save_dimension_mismatch">Las dimensiones devueltas difieren de las solicitadas o superan 4096. Deja el campo en blanco o reduce el valor.</string>
+    <string name="vector_save_storage">No se pudo guardar la configuración en el dispositivo. Comprueba el espacio disponible y vuelve a intentarlo.</string>
+    <string name="vector_save_changed">La configuración ha cambiado. Vuelve a abrirla desde la lista.</string>
     <string name="vector_auto">Indexar al guardar</string>
     <string name="vector_auto_consent">¿Enviar a %1$s el texto de las entradas vectorizadas nuevas o modificadas al guardarlas o activarlas? También se enviará si la búsqueda en el chat está desactivada.</string>
     <string name="vector_switch">¿Usar %1$s por defecto? Libros del mundo que requieren actualizar el índice: %2$d. Se conserva el índice anterior y se desactivan la búsqueda en el chat y la indexación automática.\n%3$s</string>
@@ -2225,7 +2238,6 @@
     <string name="vector_preset_siliconflow">SiliconFlow</string>
     <string name="vector_preset_dashscope">DashScope</string>
     <string name="vector_preset_zhipu">Zhipu AI</string>
-    <string name="vector_preset_models_hint">Modelos habituales</string>
     <string name="vector_index_section">Índice vectorial</string>
     <string name="vector_status_ready">Vector %1$d</string>
     <string name="vector_status_pending">%1$d pendiente(s)</string>

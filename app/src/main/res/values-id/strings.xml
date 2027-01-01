@@ -2119,6 +2119,19 @@ Gagal: %2$d</string>
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">Jadikan default</string>
     <string name="vector_verify_save">Uji dan simpan</string>
+    <string name="vector_save_failed">Gagal menyimpan</string>
+    <string name="vector_save_failed_http">Gagal menyimpan (HTTP %1$d)</string>
+    <string name="vector_save_name">Masukkan nama endpoint.</string>
+    <string name="vector_save_url">Gunakan URL HTTP atau HTTPS tanpa kredensial, parameter kueri, atau fragmen.</string>
+    <string name="vector_save_dimensions">Kosongkan dimensi atau masukkan bilangan bulat dari 1 hingga 4096.</string>
+    <string name="vector_save_endpoint">Endpoint tidak ditemukan atau metode tidak didukung. Periksa URL dasar dan ID model.</string>
+    <string name="vector_save_service">Layanan menolak permintaan. Periksa endpoint dan status layanan.</string>
+    <string name="vector_save_auth">Periksa kunci API, header khusus, dan izin akses model.</string>
+    <string name="vector_save_model">Pastikan model mendukung embedding dan coba kosongkan dimensi.</string>
+    <string name="vector_save_response">Tidak ada vektor valid yang diterima. Pastikan endpoint kompatibel dengan API embedding OpenAI.</string>
+    <string name="vector_save_dimension_mismatch">Dimensi yang diterima berbeda dari permintaan atau melebihi 4096. Kosongkan kolom atau kurangi nilainya.</string>
+    <string name="vector_save_storage">Konfigurasi tidak dapat disimpan di perangkat ini. Periksa ruang penyimpanan dan coba lagi.</string>
+    <string name="vector_save_changed">Konfigurasi telah berubah. Buka kembali dari daftar.</string>
     <string name="vector_auto">Indeks otomatis saat disimpan</string>
     <string name="vector_auto_consent">Kirim teks entri vektor baru atau yang berubah ke %1$s saat menyimpan atau mengaktifkan entri? Ini juga berlaku saat pencarian obrolan nonaktif.</string>
     <string name="vector_switch">Gunakan %1$s sebagai default? Buku dunia yang indeksnya perlu diperbarui: %2$d. Indeks lama tetap disimpan. Pencarian obrolan dan pengindeksan otomatis akan dinonaktifkan.\n%3$s</string>
@@ -2207,7 +2220,6 @@ Gagal: %2$d</string>
     <string name="vector_preset_siliconflow">SiliconFlow</string>
     <string name="vector_preset_dashscope">DashScope</string>
     <string name="vector_preset_zhipu">Zhipu AI</string>
-    <string name="vector_preset_models_hint">Model umum</string>
     <string name="vector_index_section">Indeks vektor</string>
     <string name="vector_status_ready">Vektor %1$d</string>
     <string name="vector_status_pending">%1$d menunggu</string>

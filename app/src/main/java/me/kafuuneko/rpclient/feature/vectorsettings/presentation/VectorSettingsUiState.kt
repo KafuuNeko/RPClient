@@ -1,7 +1,10 @@
 package me.kafuuneko.rpclient.feature.vectorsettings.presentation
 
+import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.feature.vectorsettings.model.VectorProviderPreset
+import me.kafuuneko.rpclient.libs.llm.catalog.model.LLMAvailableModel
 import me.kafuuneko.rpclient.libs.llm.embedding.VectorFailure
+import me.kafuuneko.rpclient.model.ModelCatalogState
 
 /** 世界书全局 Token 预算配置快照。 */
 data class VectorWorldBookBudgetState(
@@ -36,6 +39,7 @@ sealed class VectorSettingsUiState {
         val isCreating: Boolean = false,
         val activePreset: VectorProviderPreset = VectorProviderPreset.Custom,
         val form: VectorForm = VectorForm(),
+        val modelCatalogState: ModelCatalogState = ModelCatalogState.Idle,
         val autoIndex: Boolean = false,
         val address: String? = null,
         val credentials: CredentialState = CredentialState.Empty,
@@ -69,11 +73,23 @@ sealed interface VectorDialog {
 
     data object Credentials : VectorDialog
 
+    data class ModelPicker(
+        val searchQuery: String,
+        val items: List<LLMAvailableModel>,
+    ) : VectorDialog
+
     data object Reset : VectorDialog
 
     data object Discard : VectorDialog
 
     data object Replace : VectorDialog
+
+    /** 失败原因独立于表单滚动位置，状态中仅保存本地文案和 HTTP 状态码。 */
+    data class SaveFailed(
+        @param:StringRes val reasonRes: Int,
+        val httpStatus: Int? = null,
+        val reloadProfiles: Boolean = false,
+    ) : VectorDialog
 
     data class EditNumeric(
         val parameter: VectorRecallParameter,

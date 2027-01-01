@@ -2151,6 +2151,19 @@
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">По умолчанию</string>
     <string name="vector_verify_save">Проверить и сохранить</string>
+    <string name="vector_save_failed">Не удалось сохранить</string>
+    <string name="vector_save_failed_http">Не удалось сохранить (HTTP %1$d)</string>
+    <string name="vector_save_name">Введите название конечной точки.</string>
+    <string name="vector_save_url">Укажите URL с HTTP или HTTPS без учётных данных, параметров запроса и фрагментов.</string>
+    <string name="vector_save_dimensions">Оставьте размерность пустой или введите целое число от 1 до 4096.</string>
+    <string name="vector_save_endpoint">Адрес не найден или метод не поддерживается. Проверьте базовый URL и ID модели.</string>
+    <string name="vector_save_service">Сервис отклонил запрос. Проверьте адрес и состояние сервиса.</string>
+    <string name="vector_save_auth">Проверьте ключ API, пользовательские заголовки и права доступа к модели.</string>
+    <string name="vector_save_model">Убедитесь, что модель поддерживает эмбеддинги, и попробуйте не указывать размерность.</string>
+    <string name="vector_save_response">Сервис не вернул корректный вектор. Проверьте совместимость с API эмбеддингов OpenAI.</string>
+    <string name="vector_save_dimension_mismatch">Размерность ответа отличается от запрошенной или превышает 4096. Оставьте поле пустым или уменьшите значение.</string>
+    <string name="vector_save_storage">Не удалось сохранить настройки на устройстве. Проверьте свободное место и повторите попытку.</string>
+    <string name="vector_save_changed">Настройки изменились. Снова откройте их из списка.</string>
     <string name="vector_auto">Индексировать при сохранении</string>
     <string name="vector_auto_consent">При сохранении или включении отправлять в %1$s текст новых и изменённых векторных записей? Это действует и при отключённом поиске в чате.</string>
     <string name="vector_switch">Выбрать %1$s по умолчанию? Книг мира для обновления индекса: %2$d. Старый индекс сохранится. Поиск в чате и автоиндексация будут отключены.\n%3$s</string>
@@ -2239,7 +2252,6 @@
     <string name="vector_preset_siliconflow">SiliconFlow</string>
     <string name="vector_preset_dashscope">DashScope</string>
     <string name="vector_preset_zhipu">Zhipu AI</string>
-    <string name="vector_preset_models_hint">Популярные модели</string>
     <string name="vector_index_section">Векторный индекс</string>
     <string name="vector_status_ready">Вектор %1$d</string>
     <string name="vector_status_pending">Ожидает %1$d</string>

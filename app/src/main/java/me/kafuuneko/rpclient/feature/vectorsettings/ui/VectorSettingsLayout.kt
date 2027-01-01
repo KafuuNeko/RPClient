@@ -95,6 +95,7 @@ import me.kafuuneko.rpclient.feature.vectorsettings.presentation.VectorWorldBook
 import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDangerDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
+import me.kafuuneko.rpclient.ui.dialog.AppWarningDialog
 import me.kafuuneko.rpclient.ui.dialog.DialogBadgeTone
 import me.kafuuneko.rpclient.ui.dialog.NumericEditDialog
 import me.kafuuneko.rpclient.ui.dialog.NumericEditQuickOption
@@ -110,6 +111,8 @@ import me.kafuuneko.rpclient.ui.widgets.AppCard
 import me.kafuuneko.rpclient.ui.widgets.AppPageScaffold
 import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.AppTopBar
+import me.kafuuneko.rpclient.ui.widgets.ModelCatalogField
+import me.kafuuneko.rpclient.ui.widgets.ModelPickerDialog
 import me.kafuuneko.rpclient.ui.widgets.PageLinearProgressIndicator
 import me.kafuuneko.rpclient.ui.widgets.PageButton
 import me.kafuuneko.rpclient.ui.widgets.PageFilterChip
@@ -634,7 +637,7 @@ private fun WorldBookBudgetCard(
     }
 }
 
-/** 向量化端点表单，新建时提供平台预设与常用模型快捷选项，编辑已有配置直接展示字段。 */
+/** 向量化端点表单，新建时提供平台预设，所有编辑模式均可按当前连接查询模型。 */
 private fun LazyListScope.endpointItems(
     state: Normal,
     emit: Intent.() -> Unit,
@@ -654,46 +657,50 @@ private fun LazyListScope.endpointItems(
         RpSectionHeader(title = stringResource(R.string.basic_info))
     }
     item(key = "endpoint_basic_card") {
-        RpPanel {
-            EndpointField(
-                value = form.name,
-                label = R.string.name,
-                field = VectorField.Name,
-                busy = state.busy,
-                emit = emit,
-            )
-            EndpointField(
-                value = form.url,
-                label = R.string.base_url,
-                field = VectorField.Url,
-                busy = state.busy,
-                emit = emit,
-            )
-            state.address?.let { address ->
-                Text(
-                    text = address,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            // 新建模式命中含多个推荐模型的平台预设时，紧贴模型输入框提供一键切换标签。
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        RpSettingsGroup {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 EndpointField(
-                    value = form.model,
-                    label = R.string.model_name,
-                    field = VectorField.Model,
+                    value = form.name,
+                    label = R.string.name,
+                    field = VectorField.Name,
                     busy = state.busy,
                     emit = emit,
                 )
-                if (state.isCreating && state.activePreset.suggestedModels.size > 1) {
-                    SuggestedModelChipsRow(
-                        models = state.activePreset.suggestedModels,
-                        selectedModel = form.model.trim(),
-                        enabled = !state.busy,
-                        onSelect = { model -> Intent.SelectSuggestedModel(model).emit() },
-                    )
-                }
+                EndpointField(
+                    value = form.url,
+                    label = R.string.base_url,
+                    field = VectorField.Url,
+                    busy = state.busy,
+                    emit = emit,
+                )
             }
+            RpSettingsDivider(startIndent = false)
+            EndpointCredentialsTile(
+                credentials = state.credentials,
+                enabled = !state.busy && state.address != null,
+                onClick = { Intent.EditCredentials.emit() },
+            )
+        }
+    }
+    // 目录和已验证维度都归属于模型，查询目录本身不改变验证结果。
+    item(key = "endpoint_model_header") {
+        RpSectionHeader(title = stringResource(R.string.model_provider))
+    }
+    item(key = "endpoint_model_card") {
+        RpPanel {
+            ModelCatalogField(
+                value = form.model,
+                catalogState = state.modelCatalogState,
+                enabled = !state.busy,
+                queryEnabled = state.address != null,
+                onValueChange = { Intent.Edit(VectorField.Model, it).emit() },
+                onQuery = { Intent.QueryModels.emit() },
+                onCancel = { Intent.CancelModelQuery.emit() },
+                onShowPicker = { Intent.ShowModelPicker.emit() },
+            )
             EndpointField(
                 value = form.dimensions,
                 label = R.string.vector_dimensions,
@@ -701,50 +708,45 @@ private fun LazyListScope.endpointItems(
                 busy = state.busy,
                 emit = emit,
             )
-        }
-    }
-
-    item(key = "endpoint_auth_header") {
-        RpSectionHeader(title = stringResource(R.string.mcp_auth_and_headers_section))
-    }
-    item(key = "endpoint_auth_card") {
-        // 只展示绑定状态，已保存的请求头没有反向填充入口。
-        val statusRes = when (state.credentials) {
-            CredentialState.Empty -> R.string.credential_not_set
-            CredentialState.Saved -> R.string.credential_set
-            CredentialState.Clear -> R.string.credential_clear_on_save
-            CredentialState.Replace -> R.string.credential_replace_on_save
-        }
-        val keyAccent = when (state.credentials) {
-            CredentialState.Saved -> AccentEmeraldColor
-            CredentialState.Replace -> AccentBlueColor
-            CredentialState.Clear -> AccentAmberColor
-            CredentialState.Empty -> MaterialTheme.colorScheme.primary
-        }
-        RpSettingsGroup {
-            RpSettingsTile(
-                title = stringResource(R.string.tool_settings_auth_mode),
-                subtitle = stringResource(statusRes),
-                icon = Icons.Rounded.Key,
-                iconColor = keyAccent,
-                iconContainerColor = keyAccent.copy(alpha = 0.14f),
-                enabled = !state.busy && state.address != null,
-                onClick = { Intent.EditCredentials.emit() },
-                trailing = { VectorChevron() },
-            )
             if (!state.dirty && state.dimension != null) {
-                RpSettingsDivider(startIndent = false)
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    VectorStatusPill(
-                        text = stringResource(R.string.vector_verified, state.dimension),
-                        color = AccentEmeraldColor,
-                    )
-                }
+                VectorStatusPill(
+                    text = stringResource(R.string.vector_verified, state.dimension),
+                    color = AccentEmeraldColor,
+                )
             }
         }
     }
+}
+
+@Composable
+private fun EndpointCredentialsTile(
+    credentials: CredentialState,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    // 仅展示凭据绑定状态，不回填请求头明文。
+    val statusRes = when (credentials) {
+        CredentialState.Empty -> R.string.credential_not_set
+        CredentialState.Saved -> R.string.tool_settings_credential_saved
+        CredentialState.Clear -> R.string.credential_clear_on_save
+        CredentialState.Replace -> R.string.tool_settings_credential_bound
+    }
+    val keyAccent = when (credentials) {
+        CredentialState.Saved -> AccentEmeraldColor
+        CredentialState.Replace -> AccentBlueColor
+        CredentialState.Clear -> AccentAmberColor
+        CredentialState.Empty -> MaterialTheme.colorScheme.primary
+    }
+    RpSettingsTile(
+        title = stringResource(R.string.mcp_auth_and_headers_section),
+        subtitle = stringResource(statusRes),
+        icon = Icons.Rounded.Key,
+        iconColor = keyAccent,
+        iconContainerColor = keyAccent.copy(alpha = 0.14f),
+        enabled = enabled,
+        onClick = onClick,
+        trailing = { VectorChevron() },
+    )
 }
 
 /** 新建向量化端点时的平台预设选择栏，视觉风格与对话模型配置页预设栏保持一致。 */
@@ -788,54 +790,6 @@ private fun VectorPresetsSection(
                             imageVector = preset.presetIcon(),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = pageFilterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
-                            alpha = 0.7f,
-                        ),
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                )
-            }
-        }
-    }
-}
-
-/** 展示当前平台预设的常用向量模型快捷选项，支持一键切换模型标识。 */
-@Composable
-private fun SuggestedModelChipsRow(
-    models: List<String>,
-    selectedModel: String,
-    enabled: Boolean,
-    onSelect: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(R.string.vector_preset_models_hint),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        // 长模型名采用横向滚动展示，避免窄屏折行遮挡表单。
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 2.dp),
-        ) {
-            items(
-                items = models,
-                key = { model -> model },
-            ) { model ->
-                PageFilterChip(
-                    selected = model == selectedModel,
-                    enabled = enabled,
-                    onClick = { onSelect(model) },
-                    label = {
-                        Text(
-                            text = model,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            softWrap = false,
                         )
                     },
                     shape = RoundedCornerShape(10.dp),
@@ -1027,6 +981,14 @@ private fun DialogSwitch(
         )
 
         VectorDialog.Credentials -> CredentialsDialog(emit = emit)
+        is VectorDialog.ModelPicker -> ModelPickerDialog(
+            searchQuery = dialog.searchQuery,
+            models = dialog.items,
+            onSearch = { Intent.ChangeModelSearch(it).emit() },
+            onSelect = { Intent.SelectAvailableModel(it).emit() },
+            onDismiss = dismiss,
+        )
+
         is VectorDialog.EditNumeric -> VectorNumericDialog(dialog = dialog, emit = emit)
         is VectorDialog.Consent -> AppConfirmDialog(
             title = stringResource(R.string.vector_enable),
@@ -1060,6 +1022,16 @@ private fun DialogSwitch(
             confirmText = stringResource(R.string.delete),
             onDismissRequest = dismiss,
             onConfirm = confirm,
+        )
+
+        is VectorDialog.SaveFailed -> AppWarningDialog(
+            title = dialog.httpStatus?.let { status ->
+                stringResource(R.string.vector_save_failed_http, status)
+            } ?: stringResource(R.string.vector_save_failed),
+            message = stringResource(dialog.reasonRes),
+            dismissText = null,
+            onDismissRequest = dismiss,
+            onConfirm = dismiss,
         )
 
         VectorDialog.Replace -> AppConfirmDialog(
@@ -1386,7 +1358,7 @@ private fun VectorSettingsProfilesPreview() {
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun VectorSettingsEditorPreview() {
-    // 用预设的默认地址与模型展示新建配置时的表单初值。
+    // 新建端点选择平台后，模型由用户查询或手填。
     AppTheme(dynamicColor = false) {
         VectorSettingsLayout(
             uiState = Normal(
@@ -1396,7 +1368,6 @@ private fun VectorSettingsEditorPreview() {
                 form = VectorForm(
                     name = "SiliconFlow",
                     url = VectorProviderPreset.SiliconFlow.baseUrl,
-                    model = VectorProviderPreset.SiliconFlow.defaultModel,
                 ),
                 address = "https://api.siliconflow.cn/v1/embeddings",
             ),

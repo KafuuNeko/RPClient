@@ -2133,6 +2133,19 @@
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">Set as default</string>
     <string name="vector_verify_save">Test and save</string>
+    <string name="vector_save_failed">Could not save</string>
+    <string name="vector_save_failed_http">Could not save (HTTP %1$d)</string>
+    <string name="vector_save_name">Enter a name for this endpoint.</string>
+    <string name="vector_save_url">Use an HTTP or HTTPS URL without credentials, query parameters or fragments.</string>
+    <string name="vector_save_dimensions">Leave dimensions blank or enter a whole number from 1 to 4096.</string>
+    <string name="vector_save_endpoint">Endpoint not found or method not supported. Check the base URL and model ID.</string>
+    <string name="vector_save_service">The service rejected the request. Check the endpoint and service status.</string>
+    <string name="vector_save_auth">Check the API key, custom headers and model access.</string>
+    <string name="vector_save_model">Check that the model supports embeddings. Try leaving dimensions blank.</string>
+    <string name="vector_save_response">No valid vector was returned. Check that the endpoint supports OpenAI-compatible embeddings.</string>
+    <string name="vector_save_dimension_mismatch">The returned dimensions do not match the request or exceed 4096. Try leaving dimensions blank or reducing the value.</string>
+    <string name="vector_save_storage">Could not save the configuration on this device. Check available storage and try again.</string>
+    <string name="vector_save_changed">This configuration has changed. Reopen it from the list.</string>
     <string name="vector_auto">Index entries on save</string>
     <string name="vector_auto_consent">Send new or changed vectorized entry text to %1$s when saving or enabling entries? This also applies when chat recall is off.</string>
     <string name="vector_switch">Use %1$s by default? Books needing an index update: %2$d. Chat recall and automatic indexing will turn off. The previous index is retained.\n%3$s</string>
@@ -2221,7 +2234,6 @@
     <string name="vector_preset_siliconflow">SiliconFlow</string>
     <string name="vector_preset_dashscope">DashScope</string>
     <string name="vector_preset_zhipu">Zhipu AI</string>
-    <string name="vector_preset_models_hint">Common models</string>
     <string name="vector_index_section">Vector index</string>
     <string name="vector_status_ready">Vector %1$d</string>
     <string name="vector_status_pending">%1$d pending</string>

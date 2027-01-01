@@ -2119,6 +2119,19 @@ Thất bại: %2$d</string>
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">Đặt làm mặc định</string>
     <string name="vector_verify_save">Kiểm tra và lưu</string>
+    <string name="vector_save_failed">Không thể lưu</string>
+    <string name="vector_save_failed_http">Không thể lưu (HTTP %1$d)</string>
+    <string name="vector_save_name">Nhập tên điểm cuối.</string>
+    <string name="vector_save_url">Dùng URL HTTP hoặc HTTPS không chứa thông tin xác thực, tham số truy vấn hoặc phần định danh đoạn.</string>
+    <string name="vector_save_dimensions">Để trống số chiều hoặc nhập số nguyên từ 1 đến 4096.</string>
+    <string name="vector_save_endpoint">Không tìm thấy điểm cuối hoặc phương thức không được hỗ trợ. Hãy kiểm tra URL cơ sở và ID mô hình.</string>
+    <string name="vector_save_service">Dịch vụ đã từ chối yêu cầu. Hãy kiểm tra điểm cuối và trạng thái dịch vụ.</string>
+    <string name="vector_save_auth">Kiểm tra khóa API, tiêu đề tùy chỉnh và quyền truy cập mô hình.</string>
+    <string name="vector_save_model">Kiểm tra xem mô hình có hỗ trợ embedding không và thử để trống số chiều.</string>
+    <string name="vector_save_response">Không nhận được vectơ hợp lệ. Hãy kiểm tra xem điểm cuối có tương thích với API embedding của OpenAI không.</string>
+    <string name="vector_save_dimension_mismatch">Số chiều trả về khác yêu cầu hoặc vượt quá 4096. Hãy để trống hoặc giảm giá trị.</string>
+    <string name="vector_save_storage">Không thể lưu cấu hình trên thiết bị này. Kiểm tra dung lượng trống và thử lại.</string>
+    <string name="vector_save_changed">Cấu hình đã thay đổi. Hãy mở lại từ danh sách.</string>
     <string name="vector_auto">Tự lập chỉ mục khi lưu</string>
     <string name="vector_auto_consent">Gửi nội dung các mục vectơ mới hoặc đã sửa đến %1$s khi lưu hoặc bật mục? Tùy chọn này vẫn hoạt động khi tắt tìm kiếm trong trò chuyện.</string>
     <string name="vector_switch">Dùng %1$s làm mặc định? Số sách thế giới cần cập nhật chỉ mục: %2$d. Chỉ mục cũ được giữ lại. Tìm kiếm trong trò chuyện và tự lập chỉ mục sẽ tắt.\n%3$s</string>
@@ -2207,7 +2220,6 @@ Thất bại: %2$d</string>
     <string name="vector_preset_siliconflow">SiliconFlow</string>
     <string name="vector_preset_dashscope">DashScope</string>
     <string name="vector_preset_zhipu">Zhipu AI</string>
-    <string name="vector_preset_models_hint">Mô hình phổ biến</string>
     <string name="vector_index_section">Chỉ mục vector</string>
     <string name="vector_status_ready">Vector %1$d</string>
     <string name="vector_status_pending">Chờ %1$d</string>

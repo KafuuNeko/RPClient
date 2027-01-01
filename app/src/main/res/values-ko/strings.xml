@@ -2112,6 +2112,19 @@
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">기본값으로 설정</string>
     <string name="vector_verify_save">테스트 후 저장</string>
+    <string name="vector_save_failed">저장 실패</string>
+    <string name="vector_save_failed_http">저장 실패(HTTP %1$d)</string>
+    <string name="vector_save_name">엔드포인트 이름을 입력하세요.</string>
+    <string name="vector_save_url">인증 정보, 쿼리 매개변수, 프래그먼트가 없는 HTTP 또는 HTTPS URL을 입력하세요.</string>
+    <string name="vector_save_dimensions">차원은 비워 두거나 1~4096 사이의 정수를 입력하세요.</string>
+    <string name="vector_save_endpoint">엔드포인트를 찾을 수 없거나 지원하지 않는 메서드입니다. 기본 URL과 모델 ID를 확인하세요.</string>
+    <string name="vector_save_service">서비스에서 요청을 거부했습니다. 엔드포인트와 서비스 상태를 확인하세요.</string>
+    <string name="vector_save_auth">API 키, 사용자 지정 헤더 및 모델 접근 권한을 확인하세요.</string>
+    <string name="vector_save_model">모델이 임베딩을 지원하는지 확인하고 차원을 비워 둔 채 다시 시도하세요.</string>
+    <string name="vector_save_response">유효한 벡터가 반환되지 않았습니다. 엔드포인트가 OpenAI 임베딩 API와 호환되는지 확인하세요.</string>
+    <string name="vector_save_dimension_mismatch">반환된 차원이 요청과 다르거나 4096을 초과합니다. 차원을 비워 두거나 값을 줄여 보세요.</string>
+    <string name="vector_save_storage">이 기기에 설정을 저장할 수 없습니다. 여유 공간을 확인하고 다시 시도하세요.</string>
+    <string name="vector_save_changed">설정이 변경되었습니다. 목록에서 다시 여세요.</string>
     <string name="vector_auto">저장 시 색인 자동 업데이트</string>
     <string name="vector_auto_consent">저장하거나 활성화할 때 새로 추가하거나 변경한 벡터 항목의 본문을 %1$s에 보낼까요? 채팅 검색이 꺼져 있어도 전송합니다.</string>
     <string name="vector_switch">%1$s을(를) 기본값으로 설정할까요? 색인 업데이트가 필요한 세계서는 %2$d권입니다. 기존 색인을 유지하고 채팅 검색과 자동 색인 생성을 끕니다.\n%3$s</string>
@@ -2200,7 +2213,6 @@
     <string name="vector_preset_siliconflow">SiliconFlow</string>
     <string name="vector_preset_dashscope">DashScope</string>
     <string name="vector_preset_zhipu">Zhipu AI</string>
-    <string name="vector_preset_models_hint">자주 쓰는 모델</string>
     <string name="vector_index_section">벡터 인덱스</string>
     <string name="vector_status_ready">벡터 %1$d</string>
     <string name="vector_status_pending">대기 %1$d</string>

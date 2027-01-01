@@ -2113,6 +2113,19 @@
     <string name="vector_current">%1$s · %2$s</string>
     <string name="vector_set_default">既定に設定</string>
     <string name="vector_verify_save">テストして保存</string>
+    <string name="vector_save_failed">保存できませんでした</string>
+    <string name="vector_save_failed_http">保存できませんでした（HTTP %1$d）</string>
+    <string name="vector_save_name">エンドポイント名を入力してください。</string>
+    <string name="vector_save_url">認証情報、クエリパラメータ、フラグメントを含まない HTTP または HTTPS の URL を入力してください。</string>
+    <string name="vector_save_dimensions">次元数は空欄にするか、1 から 4096 までの整数を入力してください。</string>
+    <string name="vector_save_endpoint">エンドポイントが見つからないか、メソッドがサポートされていません。ベース URL とモデル ID を確認してください。</string>
+    <string name="vector_save_service">リクエストが拒否されました。エンドポイントとサービスの状態を確認してください。</string>
+    <string name="vector_save_auth">API キー、カスタムヘッダー、モデルへのアクセス権を確認してください。</string>
+    <string name="vector_save_model">モデルが埋め込みに対応しているか確認し、次元数を空欄にしてお試しください。</string>
+    <string name="vector_save_response">有効なベクトルが返されませんでした。エンドポイントが OpenAI の埋め込み API と互換性があるか確認してください。</string>
+    <string name="vector_save_dimension_mismatch">返された次元数が指定と異なるか、4096 を超えています。次元数を空欄にするか、値を小さくしてください。</string>
+    <string name="vector_save_storage">この端末に設定を保存できません。空き容量を確認して再試行してください。</string>
+    <string name="vector_save_changed">設定が変更されました。一覧から開き直してください。</string>
     <string name="vector_auto">保存時に索引を自動更新</string>
     <string name="vector_auto_consent">保存または有効化した際、新規・変更済みのベクトル化項目の本文を %1$s に送信しますか？チャット検索がオフでも送信します。</string>
     <string name="vector_switch">%1$s を既定にしますか？索引の更新が必要な世界書は %2$d 冊です。古い索引は保持し、チャット検索と自動更新をオフにします。\n%3$s</string>
@@ -2201,7 +2214,6 @@
     <string name="vector_preset_siliconflow">SiliconFlow</string>
     <string name="vector_preset_dashscope">DashScope</string>
     <string name="vector_preset_zhipu">Zhipu AI</string>
-    <string name="vector_preset_models_hint">よく使うモデル</string>
     <string name="vector_index_section">ベクトルインデックス</string>
     <string name="vector_status_ready">ベクトル %1$d</string>
     <string name="vector_status_pending">未更新 %1$d</string>
