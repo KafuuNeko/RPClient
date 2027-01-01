@@ -1603,7 +1603,7 @@ Thất bại: %2$d</string>
 
     <string name="prompt_character_memory_context">Khối tham chiếu ký ức nhân vật</string>
     <string name="prompt_character_memory_item">Định dạng từng ký ức</string>
-    <string name="prompt_memory_slot_missing">Mẫu ký ức không trống phải giữ %1$s.</string>
+    <string name="prompt_template_slot_missing">Mẫu không trống phải chứa %1$s.</string>
     <string name="prompt_template_import">Nhập mẫu thiết lập</string>
     <string name="prompt_template_export">Xuất mẫu thiết lập</string>
     <string name="prompt_template_exported">Đã xuất mẫu thiết lập.</string>
@@ -1719,6 +1719,9 @@ Thất bại: %2$d</string>
     <string name="prompt_agent_instruction">Chỉ dẫn cho tác nhân</string>
     <string name="prompt_agent_group_instruction">Chỉ dẫn cho tác nhân trong nhóm</string>
     <string name="prompt_agent_tool_guidance">Hướng dẫn dùng công cụ</string>
+    <string name="prompt_agent_scene_state">Khối tham chiếu trạng thái cảnh</string>
+    <string name="prompt_agent_empty_scene_state">Lời nhắc khi trạng thái cảnh trống</string>
+    <string name="prompt_agent_tool_outcomes">Khối tham chiếu kết quả công cụ gần đây</string>
     <string name="prompt_agent_proactive_scene_state">Hướng dẫn cập nhật trạng thái cảnh</string>
     <string name="prompt_agent_proactive_memory">Hướng dẫn cập nhật bộ nhớ</string>
     <string name="prompt_agent_finalize">Hướng dẫn trả lời cuối cùng</string>

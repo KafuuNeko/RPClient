@@ -1,6 +1,5 @@
 package me.kafuuneko.rpclient.libs.prompt.preset
 
-import me.kafuuneko.rpclient.libs.memory.MissingMemorySlotException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -15,6 +14,9 @@ class PromptPresetCodecTest {
             overrides = linkedMapOf(
                 "main" to "", "future_key" to "  {{unknown}}\n ",
                 "character_memory_context" to "<facts>{{memory}}</facts>",
+                "agent_scene_state" to "{{revision}}\n{{ SCENESTATE }}",
+                "agent_empty_scene_state" to "",
+                "agent_tool_outcomes" to "<results>{{toolOutcomes}}</results>",
             ),
         )
         val decoded = PromptPresetCodec.decode(PromptPresetCodec.encode(original))
@@ -27,6 +29,7 @@ class PromptPresetCodecTest {
             snapshot.values[PromptType.CharacterMemoryItem]
         )
         assertFalse(decoded.overrides.containsKey("character_memory_item"))
+        assertEquals("", snapshot.values[PromptType.AgentEmptySceneState])
     }
 
     @Test
@@ -50,10 +53,21 @@ class PromptPresetCodecTest {
 
     @Test
     fun rejectsMissingBodySlotAndExcessiveUtf8Bytes() {
-        val error = assertThrows(MissingMemorySlotException::class.java) {
+        val error = assertThrows(MissingPromptSlotException::class.java) {
             PromptPresetCodec.decode("""{"format":"rpclient.prompt-preset","version":1,"name":"Test","description":"","overrides":{"character_memory_item":"{{char}}"}}""")
         }
         assertEquals(PromptType.CharacterMemoryItem, error.type)
+        // 同名参数、修订号和其他模板的槽都不能替代实际正文。
+        val invalid = mapOf(
+            PromptType.AgentSceneState to "{{revision}} {{sceneState::other}}",
+            PromptType.AgentToolOutcomes to "{{sceneState}}",
+        )
+        invalid.forEach { (type, content) ->
+            val failure = assertThrows(MissingPromptSlotException::class.java) {
+                PromptPresetCodec.decode("""{"format":"rpclient.prompt-preset","version":1,"name":"Test","description":"","overrides":{"${type.key}":"$content"}}""")
+            }
+            assertEquals(type, failure.type)
+        }
         // 按字节限制导入，不能让多字节正文绕过上限。
         assertThrows(IllegalArgumentException::class.java) {
             PromptPresetCodec.encode(

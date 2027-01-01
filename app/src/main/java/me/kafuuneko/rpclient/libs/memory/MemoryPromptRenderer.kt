@@ -1,10 +1,9 @@
 package me.kafuuneko.rpclient.libs.memory
 
 import me.kafuuneko.rpclient.libs.macro.MacroScope
-import me.kafuuneko.rpclient.libs.macro.MacroValue
-import me.kafuuneko.rpclient.libs.prompt.macro.promptMacroExpander
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.prompt.preset.renderReference
 
 /**
  * 普通召回、Agent 和预览共用的记忆格式渲染器。
@@ -20,7 +19,7 @@ object MemoryPromptRenderer {
      * @return 可直接加入参考块的文本；显式清空时为空。
      */
     fun renderItem(fact: String, snapshot: PromptTemplateSnapshot, scope: MacroScope): String =
-        render(PromptType.CharacterMemoryItem, snapshot, scope, "fact", escape(fact))
+        snapshot.renderReference(PromptType.CharacterMemoryItem, scope, escape(fact))
 
     /**
      * 包装已经渲染并通过预算选择的条目，不重复展开条目中的宏。
@@ -36,44 +35,7 @@ object MemoryPromptRenderer {
     ): String {
         val body = items.filter(String::isNotBlank).joinToString("\n")
         if (body.isEmpty()) return ""
-        return render(PromptType.CharacterMemoryContext, snapshot, scope, "memory", body)
-    }
-
-    /**
-     * 校验非空记忆格式中的正文槽，未知键由预设交换层原样保留。
-     * @param type 模板类型。
-     * @param content 用户模板原文。
-     * @throws MissingMemorySlotException 非空格式遗漏必需槽时抛出。
-     */
-    fun validate(type: PromptType, content: String) {
-        if (content.isBlank()) return
-        val slot = when (type) {
-            PromptType.CharacterMemoryContext -> "memory"
-            PromptType.CharacterMemoryItem -> "fact"
-            else -> return
-        }
-        if (promptMacroExpander.references(content)
-                .none { it.name == slot && it.argument == null }
-        ) {
-            throw MissingMemorySlotException(type, slot)
-        }
-    }
-
-    /** 在独立插槽作用域展开一次，插入结果永不作为新模板执行。 */
-    private fun render(
-        type: PromptType,
-        snapshot: PromptTemplateSnapshot,
-        scope: MacroScope,
-        slot: String,
-        body: String,
-    ): String {
-        val template = snapshot.values.getValue(type)
-        if (template.isBlank()) return ""
-        validate(type, template)
-        return promptMacroExpander.expand(
-            template,
-            scope.withValues(mapOf(slot to MacroValue.Literal(body))),
-        ).text
+        return snapshot.renderReference(PromptType.CharacterMemoryContext, scope, body)
     }
 
     /** 保留数据的字面含义，避免事实正文闭合参考块标签。 */
@@ -81,7 +43,3 @@ object MemoryPromptRenderer {
         .replace("<", "&lt;").replace(">", "&gt;")
         .filterNot { it.isISOControl() && it !in "\n\r\t" }
 }
-
-/** 错误只携带模板类型与必需槽，由界面定位字段并显示本地化提示。 */
-class MissingMemorySlotException(val type: PromptType, val slot: String) :
-    IllegalArgumentException("Memory template is missing its required content slot")

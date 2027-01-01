@@ -2,7 +2,6 @@ package me.kafuuneko.rpclient.libs.prompt.preset
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.regex.RegexImportResult
 import me.kafuuneko.rpclient.libs.regex.RegexScript
@@ -201,7 +200,7 @@ class SillyTavernPresetCodec(private val mRegexCodec: RegexScriptCodec) {
             val value = root.text(key)
             if (value.isBlank() || value == type.defaultValue) return@forEach
             if (ImageCaptionTemplates.valid(type, value) &&
-                runCatching { MemoryPromptRenderer.validate(type, value) }.isSuccess
+                runCatching { type.validateBodySlot(value) }.isSuccess
             ) {
                 standard[type] = value
             }

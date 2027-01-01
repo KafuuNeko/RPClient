@@ -1615,7 +1615,7 @@
 
     <string name="prompt_character_memory_context">Contexto de recuerdos del personaje</string>
     <string name="prompt_character_memory_item">Formato de un recuerdo</string>
-    <string name="prompt_memory_slot_missing">Conserva %1$s en una plantilla de recuerdos que no esté vacía.</string>
+    <string name="prompt_template_slot_missing">Si la plantilla no está vacía, debe incluir %1$s.</string>
     <string name="prompt_template_import">Importar preajuste</string>
     <string name="prompt_template_export">Exportar preajuste</string>
     <string name="prompt_template_exported">Preajuste exportado.</string>
@@ -1733,6 +1733,9 @@
     <string name="prompt_agent_instruction">Instrucciones del agente</string>
     <string name="prompt_agent_group_instruction">Instrucciones del agente en grupo</string>
     <string name="prompt_agent_tool_guidance">Guía de herramientas</string>
+    <string name="prompt_agent_scene_state">Bloque de referencia del estado de la escena</string>
+    <string name="prompt_agent_empty_scene_state">Indicación para una escena sin estado</string>
+    <string name="prompt_agent_tool_outcomes">Bloque de resultados recientes de herramientas</string>
     <string name="prompt_agent_proactive_scene_state">Instrucciones para actualizar el estado de la escena</string>
     <string name="prompt_agent_proactive_memory">Instrucciones para actualizar recuerdos</string>
     <string name="prompt_agent_finalize">Guía de respuesta final</string>

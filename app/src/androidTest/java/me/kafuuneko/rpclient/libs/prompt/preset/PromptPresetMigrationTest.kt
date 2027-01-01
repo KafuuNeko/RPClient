@@ -6,7 +6,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.libs.AppModel
-import me.kafuuneko.rpclient.libs.memory.MissingMemorySlotException
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.migration.PersonaSchemaMigration
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetConflictException
@@ -66,25 +65,28 @@ class PromptPresetMigrationTest {
 
     /** 校验先于 revision 更新，错误格式和并发冲突都不能留下部分写入。 */
     @Test
-    fun memorySlotValidationPreservesRevisionAndExplicitEmpty() = runBlocking {
+    fun referenceSlotValidationPreservesRevisionAndExplicitEmpty() = runBlocking {
         withDatabase { database ->
             val repository = PromptPresetRepository(database)
-            val id = repository.create(name = "Memory", description = "")
-            assertTrue(runCatching {
-                repository.savePrompt(id, 1, PromptType.CharacterMemoryItem, "missing body")
-            }.exceptionOrNull() is MissingMemorySlotException)
-            assertEquals(1L, repository.getDetail(id).preset.revision)
-            repository.savePrompt(id, 1, PromptType.CharacterMemoryItem, "")
-            val captured = repository.getDetail(id).snapshot
-            repository.savePrompt(
-                id,
-                2,
+            val types = listOf(
                 PromptType.CharacterMemoryItem,
-                PromptType.CharacterMemoryItem.defaultValue
+                PromptType.AgentSceneState,
+                PromptType.AgentToolOutcomes
             )
-            // 恢复默认删除覆盖，旧运行快照仍保持用户当时主动清空的值。
-            assertEquals("", captured.values[PromptType.CharacterMemoryItem])
-            assertTrue(database.getPromptPresetDao().getEntries(id).isEmpty())
+            // 缺槽不能消耗版本号，清空模板则保留显式空覆盖。
+            for (type in types) {
+                val id = repository.create(name = type.key, description = "")
+                assertTrue(runCatching {
+                    repository.savePrompt(id, 1, type, "missing body")
+                }.exceptionOrNull() is MissingPromptSlotException)
+                assertEquals(1L, repository.getDetail(id).preset.revision)
+                repository.savePrompt(id, 1, type, "")
+                val captured = repository.getDetail(id).snapshot
+                // 恢复默认删除覆盖，旧运行快照仍保持用户当时主动清空的值。
+                repository.savePrompt(id, 2, type, type.defaultValue)
+                assertEquals("", captured.values[type])
+                assertTrue(database.getPromptPresetDao().getEntries(id).isEmpty())
+            }
         }
     }
 

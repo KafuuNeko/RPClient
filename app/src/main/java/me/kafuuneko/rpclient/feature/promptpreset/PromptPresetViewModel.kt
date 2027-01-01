@@ -27,11 +27,11 @@ import me.kafuuneko.rpclient.feature.promptpreset.presentation.PromptPresetViewE
 import me.kafuuneko.rpclient.libs.core.AppViewEvent
 import me.kafuuneko.rpclient.libs.core.CoreViewModelWithEvent
 import me.kafuuneko.rpclient.libs.core.UiIntentObserver
-import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
-import me.kafuuneko.rpclient.libs.memory.MissingMemorySlotException
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
+import me.kafuuneko.rpclient.libs.prompt.preset.MissingPromptSlotException
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.prompt.preset.validateBodySlot
 import me.kafuuneko.rpclient.libs.prompt.summary.requiredRawSummaryMacro
 import me.kafuuneko.rpclient.libs.prompt.summary.splitRawSummaryFormat
 import me.kafuuneko.rpclient.libs.room.repository.PromptPresetConflictException
@@ -221,13 +221,13 @@ class PromptPresetViewModel :
         val state = getOrNull<PromptPresetUiState.Normal>() ?: return
         val dialog = state.dialogState as? PromptPresetDialogState.EditPrompt ?: return
         if (dialog.readOnly || !dialog.hasChanges || dialog.hasInvalidRequiredMacro) return
-        // 校验非空记忆模板是否保留必需的正文占位槽。
+        // 校验非空参考模板是否保留必需的正文占位槽。
         try {
-            MemoryPromptRenderer.validate(dialog.type, dialog.draftText)
-        } catch (error: MissingMemorySlotException) {
+            dialog.type.validateBodySlot(dialog.draftText)
+        } catch (error: MissingPromptSlotException) {
             AppViewEvent.PopupToastMessage(
                 mContext.getString(
-                    R.string.prompt_memory_slot_missing,
+                    R.string.prompt_template_slot_missing,
                     "{{${error.slot}}}",
                 )
             ).tryEmit()

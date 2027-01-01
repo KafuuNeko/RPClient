@@ -116,6 +116,7 @@ import me.kafuuneko.rpclient.libs.llm.model.LLMMessageRole
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderProtocol
 import me.kafuuneko.rpclient.libs.llm.model.LLMProviderType
 import me.kafuuneko.rpclient.libs.llm.model.LLMToolChoice
+import me.kafuuneko.rpclient.libs.macro.MacroScope
 import me.kafuuneko.rpclient.libs.memory.MemoryDraft
 import me.kafuuneko.rpclient.libs.memory.MemoryEntry
 import me.kafuuneko.rpclient.libs.memory.MemoryTarget
@@ -3251,7 +3252,9 @@ class AgentRuntimeIntegrationTest {
                 mChats.getLatestMessageBySessionId(mConversation.id)?.content
             )
             assertEquals(AgentRunState.Completed, mRuns.get(run.runId)?.state)
-            val history = AgentToolHistory.draft(mRuns.invocations(run.runId)) { it.length }
+            val history = AgentToolHistory.draft(
+                mRuns.invocations(run.runId), PromptTemplateSnapshot.defaults(), MacroScope()
+            ) { it.length }
             assertTrue(requireNotNull(history).content.contains("promote_memory_scope: Declined"))
             assertTrue(
                 memories.observeEntries(MemoryTarget.Character(mCharacterId)).first().isEmpty()
@@ -5485,6 +5488,12 @@ class AgentRuntimeIntegrationTest {
             )
             // 仅真实进入 Prompt 的已经提交消息可召回其工具结果。
             val next = base.copy(
+                templates = PromptTemplateSnapshot.resolve(
+                    2, 1, mapOf(
+                        "agent_tool_outcomes" to "Results for {{char}}\n{{toolOutcomes}}",
+                        "agent_empty_scene_state" to "Empty scene for {{user}} at {{revision}}",
+                    )
+                ),
                 drafts = listOf(draft) + base.drafts,
                 request = base.request.copy(
                     messages = listOf(
@@ -5497,7 +5506,9 @@ class AgentRuntimeIntegrationTest {
             )
             mManager.run(next)
             val request = server.requests[3].toString()
-            assertTrue(request.contains("Recent tool outcomes"))
+            assertTrue(request.contains("Results for Alice"))
+            assertTrue(request.contains("Empty scene for User at 0"))
+            assertFalse(request.contains("Recent tool outcomes"))
             assertTrue(request.contains("roll_dice: 5"))
             assertFalse(request.contains("HIDDEN_"))
             assertFalse(request.contains("same-remote-id"))

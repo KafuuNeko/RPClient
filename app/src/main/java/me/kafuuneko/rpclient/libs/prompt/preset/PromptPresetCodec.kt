@@ -5,7 +5,6 @@ import com.google.gson.JsonObject
 import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
-import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import java.io.StringReader
 
@@ -19,7 +18,7 @@ data class PortablePromptPreset(
 /**
  * 版本化提示词预设交换格式。
  * - 缺项和显式空串保留各自语义；未知键按原文往返。
- * - 严格检查版本、重复键、字段类型与记忆正文槽，拒绝有损导入。
+ * - 严格检查版本、重复键、字段类型与参考模板正文槽，拒绝有损导入。
  */
 object PromptPresetCodec {
     const val MAX_BYTES = 2 * 1024 * 1024
@@ -118,7 +117,7 @@ object PromptPresetCodec {
                         content
                     )
                 ) { "Invalid image caption template: ${type.key}" }
-                MemoryPromptRenderer.validate(type, content)
+                type.validateBodySlot(content)
             }
         }
     }

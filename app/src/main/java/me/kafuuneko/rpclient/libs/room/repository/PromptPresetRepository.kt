@@ -5,7 +5,6 @@ import com.google.gson.Gson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import me.kafuuneko.rpclient.libs.AppModel
-import me.kafuuneko.rpclient.libs.memory.MemoryPromptRenderer
 import me.kafuuneko.rpclient.libs.prompt.ImageCaptionTemplates
 import me.kafuuneko.rpclient.libs.prompt.preset.ParsedSillyTavernPreset
 import me.kafuuneko.rpclient.libs.prompt.preset.PortablePromptPreset
@@ -15,6 +14,7 @@ import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportOptions
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportResult
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportStrategy
+import me.kafuuneko.rpclient.libs.prompt.preset.validateBodySlot
 import me.kafuuneko.rpclient.libs.regex.createGroup
 import me.kafuuneko.rpclient.libs.regex.cloneGroup
 import me.kafuuneko.rpclient.libs.room.AppDatabase
@@ -172,7 +172,7 @@ class PromptPresetRepository(private val mDatabase: AppDatabase, private val mGs
                     content
                 )
             ) { "Invalid image caption template: ${type.key}" }
-            MemoryPromptRenderer.validate(type, content)
+            type.validateBodySlot(content)
             val preset = requireNotNull(mDao.getPreset(id)) { "Prompt preset is missing" }
             checkRevision(
                 mDao.updatePreset(

@@ -1596,7 +1596,7 @@
 
     <string name="prompt_character_memory_context">角色記憶參考區塊</string>
     <string name="prompt_character_memory_item">單條記憶格式</string>
-    <string name="prompt_memory_slot_missing">非空記憶範本須保留 %1$s。</string>
+    <string name="prompt_template_slot_missing">非空範本須保留 %1$s。</string>
     <string name="prompt_template_import">匯入預設</string>
     <string name="prompt_template_export">匯出預設</string>
     <string name="prompt_template_exported">預設已匯出。</string>
@@ -1712,6 +1712,9 @@
     <string name="prompt_agent_instruction">Agent 行動指令</string>
     <string name="prompt_agent_group_instruction">群聊 Agent 指令</string>
     <string name="prompt_agent_tool_guidance">工具使用引導</string>
+    <string name="prompt_agent_scene_state">劇情狀態參考區塊</string>
+    <string name="prompt_agent_empty_scene_state">空白劇情狀態提示</string>
+    <string name="prompt_agent_tool_outcomes">近期工具結果參考區塊</string>
     <string name="prompt_agent_proactive_scene_state">主動維護劇情狀態指令</string>
     <string name="prompt_agent_proactive_memory">主動維護記憶指令</string>
     <string name="prompt_agent_finalize">最終回覆引導</string>

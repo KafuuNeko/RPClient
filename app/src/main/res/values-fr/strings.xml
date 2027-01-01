@@ -1614,7 +1614,7 @@
 
     <string name="prompt_character_memory_context">Contexte des souvenirs du personnage</string>
     <string name="prompt_character_memory_item">Format d’un souvenir</string>
-    <string name="prompt_memory_slot_missing">Un modèle de souvenirs non vide doit contenir %1$s.</string>
+    <string name="prompt_template_slot_missing">Un modèle non vide doit contenir %1$s.</string>
     <string name="prompt_template_import">Importer un préréglage</string>
     <string name="prompt_template_export">Exporter un préréglage</string>
     <string name="prompt_template_exported">Préréglage exporté.</string>
@@ -1732,6 +1732,9 @@
     <string name="prompt_agent_instruction">Instructions de l’agent</string>
     <string name="prompt_agent_group_instruction">Instructions de l’agent en groupe</string>
     <string name="prompt_agent_tool_guidance">Consignes des outils</string>
+    <string name="prompt_agent_scene_state">Bloc de référence de l’état de la scène</string>
+    <string name="prompt_agent_empty_scene_state">Consigne si l’état de la scène est vide</string>
+    <string name="prompt_agent_tool_outcomes">Bloc des résultats récents des outils</string>
     <string name="prompt_agent_proactive_scene_state">Consignes de mise à jour de l’état de la scène</string>
     <string name="prompt_agent_proactive_memory">Consignes de mise à jour des souvenirs</string>
     <string name="prompt_agent_finalize">Consignes de réponse finale</string>

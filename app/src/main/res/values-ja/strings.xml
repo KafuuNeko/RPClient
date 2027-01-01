@@ -1597,7 +1597,7 @@
 
     <string name="prompt_character_memory_context">キャラクターの記憶参照ブロック</string>
     <string name="prompt_character_memory_item">記憶項目の書式</string>
-    <string name="prompt_memory_slot_missing">空でない記憶テンプレートには %1$s が必要です。</string>
+    <string name="prompt_template_slot_missing">空でないテンプレートには %1$s が必要です。</string>
     <string name="prompt_template_import">プリセットをインポート</string>
     <string name="prompt_template_export">プリセットをエクスポート</string>
     <string name="prompt_template_exported">プリセットをエクスポートしました。</string>
@@ -1713,6 +1713,9 @@
     <string name="prompt_agent_instruction">Agent の行動指示</string>
     <string name="prompt_agent_group_instruction">グループ Agent の指示</string>
     <string name="prompt_agent_tool_guidance">ツール利用の指針</string>
+    <string name="prompt_agent_scene_state">シーン状態の参照ブロック</string>
+    <string name="prompt_agent_empty_scene_state">シーン状態が空の場合のプロンプト</string>
+    <string name="prompt_agent_tool_outcomes">直近のツール実行結果の参照ブロック</string>
     <string name="prompt_agent_proactive_scene_state">シーン状態の能動的な更新指示</string>
     <string name="prompt_agent_proactive_memory">メモリの能動的な更新指示</string>
     <string name="prompt_agent_finalize">最終返信の指針</string>

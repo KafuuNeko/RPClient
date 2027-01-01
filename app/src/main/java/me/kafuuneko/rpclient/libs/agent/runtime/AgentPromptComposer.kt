@@ -41,6 +41,8 @@ import me.kafuuneko.rpclient.libs.prompt.model.PromptSource
 import me.kafuuneko.rpclient.libs.prompt.model.PromptSourceKind
 import me.kafuuneko.rpclient.libs.prompt.model.markRegexOmissions
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
+import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.prompt.preset.renderReference
 import me.kafuuneko.rpclient.libs.prompt.request.DEFAULT_STRICT_PROMPT_PLACEHOLDER
 import me.kafuuneko.rpclient.libs.prompt.request.PromptBudgetExceededException
 import me.kafuuneko.rpclient.libs.prompt.request.PromptFinalizationResult
@@ -51,6 +53,7 @@ import me.kafuuneko.rpclient.libs.prompt.request.PromptTokenizerRegistry
 import me.kafuuneko.rpclient.libs.prompt.worldbook.WorldInfoRuntimeState
 import me.kafuuneko.rpclient.libs.room.entity.AgentPolicy
 import me.kafuuneko.rpclient.libs.room.entity.LLMProvider
+import me.kafuuneko.rpclient.libs.room.entity.SceneState
 import me.kafuuneko.rpclient.libs.room.entity.toConfig
 import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
@@ -293,16 +296,8 @@ class AgentPromptComposer(
             appendSystem(input.provider.systemPrompt, PromptSourceKind.ModelSystemPrompt)
             appendSystem(instruction, PromptSourceKind.AuxiliaryPrompt)
         }
-        val state = when {
-            scene.stateJson != "{}" -> "[Scene state (revision=${scene.revision})]\n${scene.stateJson}"
-            access.scene -> "[Scene state (revision=${scene.revision}, empty)]"
-            else -> null
-        }
-        // 工具历史只使用已关联正文的审计数据，作为可独立裁剪的额外历史草稿。
-        val history = mRuns.recentReplyInvocations(
-            token, input.characterId, input.personaId, AgentToolHistory.visibleReplyIds(input)
-        )
-        val recap = AgentToolHistory.draft(history, mTokenizers.resolve(input.provider)::countText)
+        val state = templates.renderAgentSceneState(scene, canUpdate = access.scene, scope = scope)
+        val recap = recallToolHistory(input, token, scope)
         val request = input.request.copy(
             messages = fixedPrefix + input.request.messages,
             routingSessionId = RoutingSessionId.forConversation(if (input.conversation is ConversationRef.Single) "chat:${input.conversation.id}" else "group:${input.conversation.id}"),
@@ -318,6 +313,31 @@ class AgentPromptComposer(
         val drafts = input.drafts.withAgentContext(state, memory, recap)
         val finalized = finalizeDrafts(plan, drafts)
         return plan.withFinalizedDrafts(finalized)
+    }
+
+    /**
+     * 从可见正文关联的审计记录中召回工具摘要，清空模板时跳过查询。
+     * @param input 本轮基础请求及其预设快照。
+     * @param token 读取该会话审计记录的运行令牌。
+     * @param scope 本轮角色、人设和群聊宏。
+     * @return 预算内可独立裁剪的工具摘要，没有可用结果时返回空值。
+     */
+    private suspend fun recallToolHistory(
+        input: AgentTurnInput,
+        token: AgentExecutionToken,
+        scope: MacroScope,
+    ): PromptMessageDraft? {
+        val templates = input.templates
+        if (templates.values.getValue(PromptType.AgentToolOutcomes).isBlank()) return null
+        val history = mRuns.recentReplyInvocations(
+            token, input.characterId, input.personaId, AgentToolHistory.visibleReplyIds(input)
+        )
+        return AgentToolHistory.draft(
+            invocations = history,
+            templates = templates,
+            scope = scope,
+            countTokens = mTokenizers.resolve(input.provider)::countText,
+        )
     }
 
     /**
@@ -796,6 +816,27 @@ internal fun applyPrefixPostProcessing(
         listOf(LLMContentBlock.Text(prefix)) + first.contentBlocks
     )
     return listOf(combined) + rest.drop(1)
+}
+
+/**
+ * 按本轮快照选择剧情模板，读取既有剧情不依赖写入权限或主动维护开关。
+ * @param scene 已应用重生成回退边界的剧情快照。
+ * @param canUpdate 当前策略是否允许初始化空剧情。
+ * @param scope 本轮角色和人设宏，修订号只在剧情模板中可见。
+ * @return 剧情参考块，无需提示或模板清空时返回空值。
+ */
+internal fun PromptTemplateSnapshot.renderAgentSceneState(
+    scene: SceneState,
+    canUpdate: Boolean,
+    scope: MacroScope,
+): String? {
+    val type = when {
+        scene.stateJson != "{}" -> PromptType.AgentSceneState
+        canUpdate -> PromptType.AgentEmptySceneState
+        else -> return null
+    }
+    val local = scope.withValues(mapOf("revision" to MacroValue.Literal(scene.revision.toString())))
+    return renderReference(type, local, scene.stateJson).takeIf(String::isNotBlank)
 }
 
 /**

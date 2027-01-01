@@ -1626,7 +1626,7 @@
 
     <string name="prompt_character_memory_context">Контекст памяти персонажа</string>
     <string name="prompt_character_memory_item">Формат записи памяти</string>
-    <string name="prompt_memory_slot_missing">Непустой шаблон памяти должен содержать %1$s.</string>
+    <string name="prompt_template_slot_missing">Непустой шаблон должен содержать %1$s.</string>
     <string name="prompt_template_import">Импорт шаблона</string>
     <string name="prompt_template_export">Экспорт шаблона</string>
     <string name="prompt_template_exported">Шаблон экспортирован.</string>
@@ -1745,6 +1745,9 @@
     <string name="prompt_agent_instruction">Инструкции агента</string>
     <string name="prompt_agent_group_instruction">Инструкции агента в группе</string>
     <string name="prompt_agent_tool_guidance">Правила использования инструментов</string>
+    <string name="prompt_agent_scene_state">Блок текущего состояния сцены</string>
+    <string name="prompt_agent_empty_scene_state">Подсказка при пустом состоянии сцены</string>
+    <string name="prompt_agent_tool_outcomes">Блок последних результатов инструментов</string>
     <string name="prompt_agent_proactive_scene_state">Инструкции по обновлению состояния сцены</string>
     <string name="prompt_agent_proactive_memory">Инструкции по обновлению памяти</string>
     <string name="prompt_agent_finalize">Правила итогового ответа</string>

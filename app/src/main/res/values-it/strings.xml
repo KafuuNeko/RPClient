@@ -1593,7 +1593,7 @@ Non riusciti: %2$d</string>
 
     <string name="prompt_character_memory_context">Contesto dei ricordi del personaggio</string>
     <string name="prompt_character_memory_item">Formato di un ricordo</string>
-    <string name="prompt_memory_slot_missing">Mantieni %1$s in un modello di ricordi non vuoto.</string>
+    <string name="prompt_template_slot_missing">Un modello non vuoto deve contenere %1$s.</string>
     <string name="prompt_template_import">Importa preimpostazione</string>
     <string name="prompt_template_export">Esporta preimpostazione</string>
     <string name="prompt_template_exported">Preimpostazione esportata.</string>
@@ -1711,6 +1711,9 @@ Non riusciti: %2$d</string>
     <string name="prompt_agent_instruction">Istruzioni agente</string>
     <string name="prompt_agent_group_instruction">Istruzioni agente di gruppo</string>
     <string name="prompt_agent_tool_guidance">Guida agli strumenti</string>
+    <string name="prompt_agent_scene_state">Blocco di riferimento dello stato della scena</string>
+    <string name="prompt_agent_empty_scene_state">Istruzioni per lo stato della scena vuoto</string>
+    <string name="prompt_agent_tool_outcomes">Blocco dei risultati recenti degli strumenti</string>
     <string name="prompt_agent_proactive_scene_state">Istruzioni per aggiornare lo stato della scena</string>
     <string name="prompt_agent_proactive_memory">Istruzioni per aggiornare i ricordi</string>
     <string name="prompt_agent_finalize">Guida alla risposta finale</string>

@@ -1603,7 +1603,7 @@ Gagal: %2$d</string>
 
     <string name="prompt_character_memory_context">Konteks ingatan karakter</string>
     <string name="prompt_character_memory_item">Format satu ingatan</string>
-    <string name="prompt_memory_slot_missing">Pertahankan %1$s dalam templat ingatan yang tidak kosong.</string>
+    <string name="prompt_template_slot_missing">Templat yang tidak kosong harus memuat %1$s.</string>
     <string name="prompt_template_import">Impor prasetel</string>
     <string name="prompt_template_export">Ekspor prasetel</string>
     <string name="prompt_template_exported">Prasetel diekspor.</string>
@@ -1719,6 +1719,9 @@ Gagal: %2$d</string>
     <string name="prompt_agent_instruction">Instruksi agen</string>
     <string name="prompt_agent_group_instruction">Instruksi agen grup</string>
     <string name="prompt_agent_tool_guidance">Panduan penggunaan alat</string>
+    <string name="prompt_agent_scene_state">Blok referensi status adegan</string>
+    <string name="prompt_agent_empty_scene_state">Petunjuk saat status adegan kosong</string>
+    <string name="prompt_agent_tool_outcomes">Blok referensi hasil alat terbaru</string>
     <string name="prompt_agent_proactive_scene_state">Petunjuk pembaruan status adegan</string>
     <string name="prompt_agent_proactive_memory">Petunjuk pembaruan memori</string>
     <string name="prompt_agent_finalize">Panduan balasan akhir</string>

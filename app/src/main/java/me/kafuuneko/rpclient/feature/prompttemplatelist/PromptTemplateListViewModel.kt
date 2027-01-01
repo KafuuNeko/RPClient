@@ -3,6 +3,7 @@ package me.kafuuneko.rpclient.feature.prompttemplatelist
 import android.content.Context
 import android.os.Bundle
 import androidx.lifecycle.viewModelScope
+import me.kafuuneko.rpclient.libs.prompt.preset.MissingPromptSlotException
 import me.kafuuneko.rpclient.libs.prompt.preset.ParsedSillyTavernPreset
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptPresetImportInspection
 import me.kafuuneko.rpclient.libs.prompt.preset.SillyTavernImportOptions
@@ -17,7 +18,6 @@ import me.kafuuneko.rpclient.feature.promptpreset.PromptPresetActivity
 import me.kafuuneko.rpclient.feature.promptpreset.model.promptPresetField
 import me.kafuuneko.rpclient.feature.prompttemplatelist.presentation.PromptTemplateListViewEvent
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptPresetTransferRepository
-import me.kafuuneko.rpclient.libs.memory.MissingMemorySlotException
 import me.kafuuneko.rpclient.feature.prompttemplatelist.presentation.PromptTemplateContentState
 import me.kafuuneko.rpclient.feature.prompttemplatelist.presentation.PromptTemplateDialogState
 import me.kafuuneko.rpclient.feature.prompttemplatelist.presentation.PromptTemplateItem
@@ -419,7 +419,7 @@ class PromptTemplateListViewModel :
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (error is MissingMemorySlotException) {
+                if (error is MissingPromptSlotException) {
                     AppViewEvent.PopupToastMessage(
                         mContext.getString(
                             R.string.prompt_template_import_slot_missing,

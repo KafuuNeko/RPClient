@@ -107,6 +107,24 @@ val promptPresetFields = listOf(
         chatScopes + PromptPresetScope.Agent
     ),
     PromptPresetField(
+        PromptType.AgentSceneState,
+        R.string.prompt_agent_scene_state,
+        PromptPresetSection.Agent,
+        chatScopes + PromptPresetScope.Agent
+    ),
+    PromptPresetField(
+        PromptType.AgentEmptySceneState,
+        R.string.prompt_agent_empty_scene_state,
+        PromptPresetSection.Agent,
+        chatScopes + PromptPresetScope.Agent
+    ),
+    PromptPresetField(
+        PromptType.AgentToolOutcomes,
+        R.string.prompt_agent_tool_outcomes,
+        PromptPresetSection.Agent,
+        chatScopes + PromptPresetScope.Agent
+    ),
+    PromptPresetField(
         PromptType.AgentProactiveSceneState,
         R.string.prompt_agent_proactive_scene_state,
         PromptPresetSection.Agent,
@@ -403,14 +421,11 @@ internal fun availableMacros(type: PromptType): List<String> {
         PromptType.StorySummary -> listOf("{{summary}}")
 
         PromptType.StoryMemory -> listOf("{{memory}}")
-        PromptType.CharacterMemoryContext -> listOf(
-            "{{memory}}",
-            "{{char}}",
-            "{{user}}",
-            "{{group}}"
-        )
-
-        PromptType.CharacterMemoryItem -> listOf("{{fact}}", "{{char}}", "{{user}}", "{{group}}")
+        PromptType.CharacterMemoryContext,
+        PromptType.CharacterMemoryItem,
+        PromptType.AgentSceneState,
+        PromptType.AgentEmptySceneState,
+        PromptType.AgentToolOutcomes,
         PromptType.AgentInstruction,
         PromptType.AgentGroupInstruction,
         PromptType.AgentToolGuidance,
@@ -418,7 +433,13 @@ internal fun availableMacros(type: PromptType): List<String> {
         PromptType.AgentProactiveMemory,
         PromptType.AgentFinalize,
         PromptType.AgentToolErrorGuidance,
-        PromptType.AgentCompactionGuidance -> listOf("{{char}}", "{{user}}", "{{group}}")
+        PromptType.AgentCompactionGuidance -> buildList {
+            type.bodySlot?.let { add("{{$it}}") }
+            if (type == PromptType.AgentSceneState || type == PromptType.AgentEmptySceneState) {
+                add("{{revision}}")
+            }
+            addAll(listOf("{{char}}", "{{user}}", "{{group}}"))
+        }
 
         PromptType.StoryContinuationGuidance -> listOf("{{guidance}}")
         PromptType.WorldInfoFormat -> listOf("{0}")

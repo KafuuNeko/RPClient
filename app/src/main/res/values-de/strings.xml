@@ -1607,7 +1607,7 @@
 
     <string name="prompt_character_memory_context">Erinnerungskontext der Figur</string>
     <string name="prompt_character_memory_item">Format eines Erinnerungseintrags</string>
-    <string name="prompt_memory_slot_missing">Eine nicht leere Erinnerungsvorlage muss %1$s enthalten.</string>
+    <string name="prompt_template_slot_missing">Eine nicht leere Vorlage muss %1$s enthalten.</string>
     <string name="prompt_template_import">Vorlage importieren</string>
     <string name="prompt_template_export">Vorlage exportieren</string>
     <string name="prompt_template_exported">Vorlage exportiert.</string>
@@ -1724,6 +1724,9 @@
     <string name="prompt_agent_instruction">Agentenanweisungen</string>
     <string name="prompt_agent_group_instruction">Agentenanweisungen im Gruppenchat</string>
     <string name="prompt_agent_tool_guidance">Hinweise zur Werkzeugnutzung</string>
+    <string name="prompt_agent_scene_state">Referenzblock für den Szenenstatus</string>
+    <string name="prompt_agent_empty_scene_state">Hinweis bei leerem Szenenstatus</string>
+    <string name="prompt_agent_tool_outcomes">Referenzblock für letzte Werkzeugergebnisse</string>
     <string name="prompt_agent_proactive_scene_state">Anweisungen zur Pflege des Szenenstatus</string>
     <string name="prompt_agent_proactive_memory">Anweisungen zur Pflege von Erinnerungen</string>
     <string name="prompt_agent_finalize">Hinweise zur endgültigen Antwort</string>

@@ -2,8 +2,10 @@ package me.kafuuneko.rpclient.libs.memory
 
 import me.kafuuneko.rpclient.libs.macro.MacroScope
 import me.kafuuneko.rpclient.libs.macro.MacroValue
+import me.kafuuneko.rpclient.libs.prompt.preset.MissingPromptSlotException
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptType
+import me.kafuuneko.rpclient.libs.prompt.preset.validateBodySlot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -57,15 +59,15 @@ class MemoryPromptRendererTest {
 
     @Test
     fun requiredSlotsUseTheSameSyntaxAsMacroExpansion() {
-        MemoryPromptRenderer.validate(PromptType.CharacterMemoryItem, "{{ FACT }}")
-        MemoryPromptRenderer.validate(PromptType.CharacterMemoryContext, "{{memory}}")
-        MemoryPromptRenderer.validate(PromptType.CharacterMemoryItem, "")
+        PromptType.CharacterMemoryItem.validateBodySlot("{{ FACT }}")
+        PromptType.CharacterMemoryContext.validateBodySlot("{{memory}}")
+        PromptType.CharacterMemoryItem.validateBodySlot("")
         // 同名参数宏不是正文槽，缺槽时必须定位到字段而不是悄悄漏发事实。
-        assertThrows(MissingMemorySlotException::class.java) {
-            MemoryPromptRenderer.validate(PromptType.CharacterMemoryItem, "{{fact::other}}")
+        assertThrows(MissingPromptSlotException::class.java) {
+            PromptType.CharacterMemoryItem.validateBodySlot("{{fact::other}}")
         }
-        assertThrows(MissingMemorySlotException::class.java) {
-            MemoryPromptRenderer.validate(PromptType.CharacterMemoryContext, "{{fact}}")
+        assertThrows(MissingPromptSlotException::class.java) {
+            PromptType.CharacterMemoryContext.validateBodySlot("{{fact}}")
         }
     }
 }
