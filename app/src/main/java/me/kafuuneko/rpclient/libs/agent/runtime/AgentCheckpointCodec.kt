@@ -70,6 +70,7 @@ class AgentCheckpointCodec(
                 characterId = input.characterId,
                 personaId = input.personaId,
                 replacingId = input.replacingMessageId,
+                isContinuation = input.isContinuation,
                 request = input.request,
                 drafts = input.drafts,
                 world = input.worldInfoStateJson,
@@ -221,6 +222,7 @@ class AgentCheckpointCodec(
             macros = macros,
             worldInfoStateJson = saved.world,
             replacingMessageId = saved.replacingId,
+            isContinuation = saved.isContinuation,
             speakerName = character.name,
             otherSpeakerNames = members.map { it.character.name }
                 .filterNot { it == character.name },

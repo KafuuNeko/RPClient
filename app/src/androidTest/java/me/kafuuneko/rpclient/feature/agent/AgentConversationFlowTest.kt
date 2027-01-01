@@ -703,6 +703,123 @@ class AgentConversationFlowTest {
         }
     }
 
+    /** 空发送和显式续写都保留续写指令，关闭 Agent 后仍能继续追加角色正文。 */
+    @Test
+    fun singleContinuationUsesToolsOnlyWhenEnabled(): Unit = runBlocking {
+        val instruction = "Resume the unfinished sentence."
+        AgentHttpServer { index, _ ->
+            AgentHttpServer.Reply(groupReply("Fragment $index"))
+        }.use { fixture ->
+            configure(fixture)
+            activatePreset(PromptType.ContinueNudge, instruction)
+            val id = mChats.createSession(
+                characterId = mCharacter,
+                title = "Continuation",
+                userNote = "",
+                lorebookEntryIds = emptyList(),
+                userPersonaId = mKoin.get<UserPersonaRepository>().active().id,
+            )
+            val conversation = ConversationRef.Single(id)
+            mChats.createMessage(id, ChatMessage.Source.Char, "Opening")
+            mRuns.setEnabled(conversation, true)
+            withModel(::ChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<ChatUiState.Normal>()
+                vm.emit(ChatUiIntent.Init(id.toString()))
+                withTimeout(15_000) { states.first() }
+                // 连续使用两种入口，同时核对每轮的续写起点。
+                for (index in 1..3) {
+                    if (index == 3) mRuns.setEnabled(conversation, false)
+                    vm.emit(if (index == 1) ChatUiIntent.SendMessage else ChatUiIntent.ContinueLast)
+                    withTimeout(15_000) {
+                        states.first {
+                            it.conversationState.generationState == ChatGenerationState.Idle &&
+                                it.conversationState.messages.any { msg -> msg.content == "Fragment $index" }
+                        }
+                    }
+                    val request = fixture.requests[index - 1]
+                    val previous = if (index == 1) "Opening" else "Fragment ${index - 1}"
+                    assertEquals(index != 3, request.has("tools"))
+                    assertTrue(previous in request["messages"].toString())
+                    assertTrue(instruction in request["messages"].toString())
+                }
+            }
+            // 不插入虚构用户输入，也不覆盖上一条正文。
+            val history = mChats.getMessagesBySessionId(id)
+            assertTrue(history.all { it.source == ChatMessage.Source.Char })
+            assertEquals(
+                listOf("Opening", "Fragment 1", "Fragment 2", "Fragment 3"),
+                history.map { it.content })
+            assertEquals(3, fixture.requests.size)
+        }
+    }
+
+    /** 群聊续写跨过工具提问和断流重试后，仍只追加原作者的正文，不触发自动接话或消息数摘要。 */
+    @Test
+    fun groupContinuationKeepsSpeakerAndBoundariesAcrossRetry(): Unit = runBlocking {
+        val instruction = "Finish the interrupted speech."
+        AppModel.streamEnabled = true
+        mPolicy = mRuns.savePolicy(AgentPolicy(name = "Continuation", maxModelRequests = 2))
+        mRuns.activatePolicy(mPolicy)
+        interruptedReplyServer(ReplyInterruption.Partial).use { fixture ->
+            configure(fixture)
+            activatePreset(PromptType.ContinueNudge, instruction)
+            enableAutoSummary()
+            createReplyGroup()
+            // 自动模式和消息数摘要都已满足触发条件，续写仍应在原发言者完成时停止。
+            val session = requireNotNull(mGroups.getSessionById(mGroup))
+            mGroups.updateSession(session.copy(autoModeEnabled = true))
+            val original = mGroups.createMessage(
+                sessionId = mGroup,
+                source = GroupChatMessage.Source.Character,
+                content = "Our route",
+                speakerCharacterId = mOtherCharacter,
+                speakerNameSnapshot = "Second guide",
+            )
+            withModel(::GroupChatViewModel) { vm ->
+                val states = vm.uiStateFlow.filterIsInstance<GroupChatUiState.Normal>()
+                vm.emit(GroupChatUiIntent.Init(mGroup.toString()))
+                withTimeout(15_000) { states.first() }
+                vm.emit(GroupChatUiIntent.ContinueLast)
+                val waiting = withTimeout(15_000) {
+                    states.first {
+                        it.agentState.question != null && !it.agentState.running &&
+                            it.conversationState.generationState == GroupChatGenerationState.Idle
+                    }
+                }
+                val question = requireNotNull(waiting.agentState.question)
+                vm.emit(GroupChatUiIntent.AgentAction(AgentUiAction.ChangeAnswer("North")))
+                vm.emit(
+                    GroupChatUiIntent.AgentAction(
+                        AgentUiAction.SubmitAnswer(question.invocationId, confirmed = false)
+                    )
+                )
+                // 最终正文断流后只补全同一气泡，不重新提问或重新选择发言人。
+                withTimeout(15_000) {
+                    states.first { it.conversationState.generationState is GroupChatGenerationState.Failed }
+                }
+                val partial = requireNotNull(mGroups.getLatestMessage(mGroup))
+                assertEquals("Partial path", partial.content)
+                vm.emit(GroupChatUiIntent.RetryGeneration)
+                withTimeout(15_000) {
+                    states.first {
+                        it.conversationState.generationState == GroupChatGenerationState.Idle &&
+                            it.conversationState.messages.any { msg -> msg.content == "Finished 3" }
+                    }
+                }
+                val result = requireNotNull(mGroups.getMessageById(partial.id))
+                assertEquals(mOtherCharacter, result.speakerCharacterId)
+                assertEquals("Finished 3", result.content)
+            }
+            assertEquals("Our route", mGroups.getMessageById(original)?.content)
+            assertEquals(2, mGroups.getMessageCount(mGroup))
+            assertEquals(3, fixture.requests.size)
+            assertTrue(fixture.requests.first().has("tools"))
+            assertTrue(fixture.requests.all { instruction in it["messages"].toString() })
+            assertTrue("North" in fixture.requests.last()["messages"].toString())
+            assertEquals(null, mKoin.get<AppDatabase>().getGroupChatSummaryDao().getLatest(mGroup))
+        }
+    }
+
     /** 设置页续写在返回正文前就应退出设置，不能继续改动已使用的正则授权。 */
     @Test
     fun continuingFromSettingsLeavesSettingsBeforeTheReplyArrives(): Unit = runBlocking {

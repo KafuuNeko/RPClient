@@ -23,6 +23,7 @@ internal data class SavedTurn(
     val characterId: Long,
     val personaId: Long,
     val replacingId: Long?,
+    val isContinuation: Boolean,
     val request: LLMGenerationRequest,
     val drafts: List<PromptMessageDraft>,
     val world: String,

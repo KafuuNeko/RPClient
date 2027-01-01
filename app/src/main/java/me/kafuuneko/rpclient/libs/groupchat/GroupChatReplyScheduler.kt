@@ -22,6 +22,8 @@ data class GroupChatReplySchedule(
 /** 批次完成后供调用方衔接会话摘要，并报告自动发言是否达到限额。 */
 internal data class GroupChatReplyCompletion(
     val templates: PromptTemplateSnapshot,
+    /** 等待恢复后由原批次决定是否触发消息数摘要。 */
+    val generationMode: GroupChatGenerationMode,
     val reachedAutoLimit: Boolean = false,
 )
 
@@ -61,7 +63,11 @@ class GroupChatReplyScheduler(
             val session = mGroups.getSessionById(batch.sessionId) ?: break
             if (!session.allowsAutoReply()) break
             val activeMillis = nextActiveMillis(batchId, schedule)
-                ?: return GroupChatReplyCompletion(templates, reachedAutoLimit = true)
+                ?: return GroupChatReplyCompletion(
+                    templates = templates,
+                    generationMode = initial.generationMode,
+                    reachedAutoLimit = true
+                )
             delay(500)
             val data = mGroups.getSpeakerSelectionData(batch.sessionId) ?: break
             if (!data.session.allowsAutoReply()) break
@@ -93,7 +99,7 @@ class GroupChatReplyScheduler(
             batchId = UUID.randomUUID().toString()
             templates = mPresets.getActiveSnapshot()
         }
-        return GroupChatReplyCompletion(templates)
+        return GroupChatReplyCompletion(templates, initial.generationMode)
     }
 
     private fun GroupChatSession.allowsAutoReply(): Boolean =

@@ -12,7 +12,7 @@ import me.kafuuneko.rpclient.libs.room.entity.UserPersona
 /**
  * 单聊 Agent 的生成入口。
  * - 在回复被接受时取得会话租约，Prompt 准备和提交共用应用作用域。
- * - 只为普通角色回复和重生成启用工具。
+ * - 普通角色回复、重生成和续写按各自的提示词构建请求，共用工具执行流程。
  */
 class ChatAgentRuntime(
     private val mManager: AgentRunManager,
@@ -20,8 +20,8 @@ class ChatAgentRuntime(
 ) {
     /**
      * 使用本次操作的快照启动角色回复。
-     * @param sessionId 已提交用户输入的会话。
-     * @param mode 普通角色回复或重生成。
+     * @param sessionId 当前单聊会话。
+     * @param mode 普通角色回复、重生成或续写。
      * @param replacingMessageId 原位重试或重生成的目标。
      * @param templates 发送时选定的模板，重试时可重新读取。
      * @param persona 随用户输入固定的人设。
@@ -69,6 +69,7 @@ class ChatAgentRuntime(
                     macros = built.regex.macros,
                     worldInfoStateJson = built.worldInfoStateJson,
                     replacingMessageId = replacingMessageId,
+                    isContinuation = mode == PromptGenerationMode.Continue,
                     streaming = streaming,
                 )
             )

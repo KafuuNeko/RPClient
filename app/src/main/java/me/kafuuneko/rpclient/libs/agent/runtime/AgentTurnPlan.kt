@@ -48,6 +48,8 @@ data class AgentTurnInput(
     /** 保留基础请求的诊断，续跑时不能用已经处理过的正文再次执行脚本。 */
     val regexExecutions: List<RegexExecutionHit> = emptyList(),
     val regexErrors: List<RegexExecutionError> = emptyList(),
+    /** 等待恢复和断流重试仍须沿用续写规则，覆盖片段时也不能按重生成处理。 */
+    val isContinuation: Boolean = false,
 ) {
     /** 让能力探测、预算计量和协议发送使用同一个请求模型，并将其写入待恢复请求。 */
     internal fun withEffectiveModel(): AgentTurnInput {

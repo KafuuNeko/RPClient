@@ -170,7 +170,8 @@ class GroupChatAgentRuntime(
             sessionId = groupId,
             speakers = speakers,
             persona = persona,
-            generationMode = GroupChatGenerationMode.Normal,
+            generationMode = if (input.isContinuation) GroupChatGenerationMode.Continue
+            else GroupChatGenerationMode.Normal,
             triggerUserMessageId = input.groupSchedule.triggerUserMessageId,
             truncateFingerprint = input.groupSchedule.truncateFingerprint.takeIf { retryCurrent },
             replacingReply = targetId?.let {
@@ -297,6 +298,7 @@ class GroupChatAgentRuntime(
             macros = prepared.macros,
             worldInfoStateJson = prepared.result.worldInfoStateJson,
             replacingMessageId = batch.replacingReply?.id,
+            isContinuation = batch.generationMode == GroupChatGenerationMode.Continue,
             speakerName = speakerName,
             otherSpeakerNames = data.members.map { it.character.name }
                 .filterNot { it == speakerName },

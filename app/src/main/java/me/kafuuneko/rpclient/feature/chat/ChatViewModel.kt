@@ -118,7 +118,6 @@ import me.kafuuneko.rpclient.libs.prompt.model.ExampleDialogueBehaviorProvider
 import me.kafuuneko.rpclient.libs.prompt.model.PromptGenerationMode
 import me.kafuuneko.rpclient.libs.prompt.model.PromptInspection
 import me.kafuuneko.rpclient.libs.prompt.model.PromptOmissionReason
-import me.kafuuneko.rpclient.libs.prompt.model.usesCharacterReplyTask
 import me.kafuuneko.rpclient.libs.prompt.preset.PromptTemplateSnapshot
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetNotice
 import me.kafuuneko.rpclient.libs.prompt.summary.SummaryBudgetRetry
@@ -520,7 +519,8 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
     ) {
         // 只有通过能力校验的新请求才能撤销旧提问，预检失败时不闪现请求中。
         val agent = try {
-            val enabled = if (target.generationMode.usesCharacterReplyTask()) {
+            // 续写仍使用专属任务提示，但和其他角色发言一样可以调用工具。
+            val enabled = if (target.generationMode != PromptGenerationMode.Impersonate) {
                 val supported = checkCharacterToolSupportIfEnabled(
                     sessionId = target.sessionId,
                     triggerUserMessageId = target.triggerUserMessageId,
@@ -591,11 +591,9 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
         target: ChatReplyRetryTarget,
         templates: PromptTemplateSnapshot? = null,
         persona: UserPersona? = null,
-        enabled: Boolean? = null,
+        enabled: Boolean,
     ): Deferred<BuiltGenerationRequest>? {
-        // 仅对允许 Agent 接管的生成模式查询会话开关，普通续写沿用页面任务。
-        mLastGenerationUsedAgent = target.generationMode.usesCharacterReplyTask() &&
-            (enabled ?: (mChatRepository.getSessionById(target.sessionId)?.agentEnabled == true))
+        mLastGenerationUsedAgent = enabled
         if (!mLastGenerationUsedAgent) return null
         return mAgentRuntime.start(
             sessionId = target.sessionId,
@@ -704,8 +702,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
                 val input = throwable.input
                 mRetryTarget = ChatReplyRetryTarget(
                     sessionId = sessionId,
-                    generationMode = if (input.replacingMessageId == null) PromptGenerationMode.Normal
-                    else PromptGenerationMode.Regenerate,
+                    generationMode = when {
+                        input.isContinuation -> PromptGenerationMode.Continue
+                        input.replacingMessageId != null -> PromptGenerationMode.Regenerate
+                        else -> PromptGenerationMode.Normal
+                    },
                     targetMessageId = input.replacingMessageId,
                     agentReply = throwable.retry,
                 )
@@ -715,7 +716,11 @@ class ChatViewModel : CoreViewModelWithEvent<ChatUiIntent, ChatUiState>(
             is AgentPartialFailure -> {
                 // 已保存的角色片段本身即可作为原位目标。
                 val original = mRetryTarget?.takeIf { it.sessionId == sessionId }
-                    ?: ChatReplyRetryTarget(sessionId, PromptGenerationMode.Normal)
+                    ?: ChatReplyRetryTarget(
+                        sessionId = sessionId,
+                        generationMode = if (throwable.input.isContinuation) PromptGenerationMode.Continue
+                        else PromptGenerationMode.Normal,
+                    )
                 mRetryTarget = original.copy(targetMessageId = throwable.messageId)
                 throwable.failure
             }

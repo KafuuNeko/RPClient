@@ -435,7 +435,7 @@ class GroupChatViewModel :
             var rejected = false
             try {
                 val completed = task.getOrThrow().await()
-                finishReplyBatches(sessionId, GroupChatGenerationMode.Normal, completed)
+                finishReplyBatches(sessionId, completed)
             } catch (_: InvalidPublicAnswer) {
                 // 校验失败时原问题仍在等待，不能进入生成失败的重试流程。
                 rejected = true
@@ -3630,7 +3630,7 @@ class GroupChatViewModel :
             val session =
                 requireNotNull(mGroupChatRepository.getSessionById(sessionId)) { "Group no longer exists" }
             mAgentBatchEnabled =
-                session.agentEnabled && generationMode != GroupChatGenerationMode.Continue
+                session.agentEnabled && generationMode != GroupChatGenerationMode.Impersonate
             batch = GroupChatReplyBatch(
                 sessionId = sessionId,
                 speakers = speakers,
@@ -3678,7 +3678,7 @@ class GroupChatViewModel :
                     schedule,
                     generateBatch = ::generateReplyBatch
                 )
-                finishReplyBatches(sessionId, generationMode, completed)
+                finishReplyBatches(sessionId, completed)
                 // 恢复 UI 为空闲状态
                 refreshState(generationState = GroupChatGenerationState.Idle)
             }.onFailure { throwable ->
@@ -3711,12 +3711,11 @@ class GroupChatViewModel :
     /** 页面仍可见时衔接原有自动摘要和限额提示。 */
     private suspend fun finishReplyBatches(
         sessionId: Long,
-        mode: GroupChatGenerationMode,
         completed: GroupChatReplyCompletion,
     ) {
         if (completed.reachedAutoLimit) AppViewEvent.PopupToastMessageByResId(R.string.agent_group_limit)
             .tryEmit()
-        if (mode != GroupChatGenerationMode.Continue) maybeAutoSummarize(
+        if (completed.generationMode != GroupChatGenerationMode.Continue) maybeAutoSummarize(
             sessionId,
             completed.templates
         )
