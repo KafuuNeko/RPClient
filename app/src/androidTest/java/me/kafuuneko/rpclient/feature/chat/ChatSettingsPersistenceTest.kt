@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -21,16 +23,22 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
+import androidx.room.withTransaction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.gson.JsonPrimitive
 import kotlinx.coroutines.runBlocking
 import me.kafuuneko.rpclient.R
+import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentDataLifecycle
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.Character
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
+import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.CharacterRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
+import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -167,6 +175,92 @@ class ChatSettingsPersistenceTest {
                 assertEquals("Updated character notes", mChats.getSessionCreatorNotes(mSessionId))
             }
         }
+    }
+
+    /** 从真实设置页恢复较早修订，取消预览不能写库，确认后仍可撤销和重做。 */
+    @Test
+    fun sceneRestorePreviewIsReversibleAcrossDialogReopen() {
+        val owner = ConversationRef.Single(mSessionId)
+        val scenes = GlobalContext.get().get<SceneStateRepository>()
+        val database = GlobalContext.get().get<AppDatabase>()
+        runBlocking {
+            GlobalContext.get().get<AgentRunRepository>().setEnabled(owner, enabled = true)
+            // 放入超过首屏加载数的修订，确保最早版本只能通过分页找到。
+            database.withTransaction {
+                repeat(6) { index ->
+                    scenes.applyAgentProposal(
+                        conversation = owner,
+                        expectedRevision = index.toLong(),
+                        changes = listOf(
+                            SceneStateChange(
+                                listOf("location"),
+                                JsonPrimitive("Port $index")
+                            )
+                        ),
+                        boundary = 0,
+                    )
+                }
+            }
+        }
+        val intent = Intent(mContext, ChatActivity::class.java)
+            .putExtra(ChatActivity.EXTRA_SESSION_ID, mSessionId.toString())
+        ActivityScenario.launch<ChatActivity>(intent).use {
+            openSettings()
+            val entry = hasText(mContext.getString(R.string.agent_scene_title))
+            rule.onNode(hasScrollToIndexAction()).performScrollToNode(entry)
+            rule.onNode(entry).performScrollTo().performClick()
+            clickSceneControl(R.string.agent_scene_history)
+            val list = hasScrollToIndexAction() and hasAnyAncestor(isDialog())
+            rule.onNode(list)
+                .performScrollToNode(hasText(mContext.getString(R.string.content_search_more)))
+            clickSceneControl(R.string.content_search_more)
+            val earliest = hasText(mContext.getString(R.string.agent_scene_revision, 1L))
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(earliest).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNode(list).performScrollToNode(earliest)
+            val restore =
+                rule.onAllNodes(hasText(mContext.getString(R.string.agent_scene_restore))).onLast()
+
+            // 取消后仍在原修订卡片，确认才会追加版本。
+            restore.performScrollTo().performClick()
+            val title = mContext.getString(R.string.agent_scene_restore_title, 1L)
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(hasText(title)).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText("Port 5", substring = true).assertIsDisplayed()
+            clickSceneControl(R.string.cancel)
+            assertEquals(6L, runBlocking { scenes.get(owner).revision })
+            restore.performClick()
+            clickSceneControl(R.string.confirm)
+            val restored = hasText(mContext.getString(R.string.agent_scene_revision, 7L))
+            rule.waitUntil(10_000) { rule.onAllNodes(restored).fetchSemanticsNodes().isNotEmpty() }
+            clickSceneControl(R.string.agent_scene_current)
+            awaitSceneLocation("Port 0")
+            clickSceneControl(R.string.agent_undo_scene)
+            awaitSceneLocation("Port 5")
+            clickSceneControl(R.string.close)
+            rule.onNode(entry).performClick()
+            clickSceneControl(R.string.agent_redo_scene)
+            awaitSceneLocation("Port 0")
+            assertEquals(9L, runBlocking { scenes.get(owner).revision })
+        }
+    }
+
+    /** 异步提交完成后核对可见的地点，避免读取到上一帧快照。 */
+    private fun awaitSceneLocation(location: String) {
+        rule.waitUntil(10_000) {
+            rule.onAllNodes(hasText(location)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(location).assertIsDisplayed()
+    }
+
+    /** 等待异步操作完成后再点击剧情弹窗内的控件。 */
+    private fun clickSceneControl(@StringRes label: Int) {
+        val text = mContext.getString(label)
+        val control = (hasText(text) or hasContentDescription(text)) and hasAnyAncestor(isDialog())
+        rule.waitUntil(10_000) { rule.onAllNodes(control).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(control).assertIsEnabled().performClick()
     }
 
     /** 等待真实会话渲染完成后打开设置。 */

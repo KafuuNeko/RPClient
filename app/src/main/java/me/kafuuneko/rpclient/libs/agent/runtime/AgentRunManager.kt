@@ -365,6 +365,23 @@ class AgentRunManager(
         stopped
     }
 
+    /**
+     * 在任务准入锁内提交剧情操作，避免群聊成员切换或恢复等待任务时插入历史变更。
+     *
+     * @param conversation 待修改的会话。
+     * @param commit 只执行本地事务，等待任务的身份由事务复核。
+     * @return 会话正在生成或事务拒绝变更时返回 false。
+     */
+    internal suspend fun commitSceneWhenIdle(
+        conversation: ConversationRef,
+        commit: suspend () -> Boolean,
+    ): Boolean {
+        mInitialization.await()
+        return mCommands.withLock {
+            !mApplication.isRunning(conversation) && commit()
+        }
+    }
+
     /** 整库替换前终止所有活动运行，包括无人展示的等待状态。 */
     suspend fun stopAll() = withContext(Dispatchers.IO) {
         mInitialization.await()

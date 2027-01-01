@@ -1740,7 +1740,12 @@
     <string name="agent_limit_auto_batches">グループの自動バッチ数</string>
     <string name="agent_limit_group_seconds">グループのアクティブ時間上限（秒）</string>
     <string name="agent_limit_watermark">コンテキスト圧縮しきい値（%）</string>
-    <string name="agent_undo_scene">直前のシーン変更を元に戻す</string>
+    <string name="agent_undo_scene">元に戻す</string>
+    <string name="agent_redo_scene">やり直す</string>
+    <string name="agent_scene_restore">復元</string>
+    <string name="agent_scene_restore_title">リビジョン %1$d に復元しますか？</string>
+    <string name="agent_scene_cancel_waiting">待機中のエージェントタスクはキャンセルされます。</string>
+    <string name="agent_scene_history_conflict">シーンまたはエージェントタスクが変更されました。確認してから再試行してください。</string>
     <string name="agent_answer">回答</string>
     <string name="agent_resume">回答して再開</string>
     <string name="agent_expand">タスクを展開</string>
@@ -1799,7 +1804,7 @@
     <string name="agent_scene_revision">リビジョン %1$d</string>
     <string name="agent_scene_empty">シーン状態はまだ記録されていません。</string>
     <string name="agent_scene_current">現在の状態</string>
-    <string name="agent_scene_history">最近の変更</string>
+    <string name="agent_scene_history">変更履歴</string>
     <string name="agent_tool_group_lore">ワールドブック</string>
     <string name="agent_tool_group_chat">チャット履歴</string>
     <string name="agent_tool_group_memory">記憶</string>
@@ -1985,7 +1990,6 @@
     <string name="tool_settings_value_label">値</string>
     <string name="tool_settings_deleted_external_tool">削除された外部ツール</string>
     <string name="file_picker_unavailable">ファイルを選択できるアプリがありません。</string>
-    <string name="agent_scene_undo_conflict">シーンが変更されました。最新の履歴を確認してから取り消してください。</string>
     <string name="agent_decline">拒否</string>
     <string name="agent_policy_entry">エージェントのポリシー</string>
     <string name="agent_policy_tab">ポリシー</string>

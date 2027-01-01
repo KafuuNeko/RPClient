@@ -45,4 +45,6 @@ data class SceneStateRevision(
     val createdAt: Long,
     /** 下次撤销的目标修订号，0 表示会话起点，负数表示已到起点。 */
     val undoRevision: Long,
+    /** 撤销前的快照，沿该快照的重做链继续前进。普通写入和消息回退会切断此链。 */
+    val redoRevision: Long = -1,
 )

@@ -2,9 +2,12 @@ package me.kafuuneko.rpclient.libs.room.repository
 
 import java.util.TreeMap
 import androidx.room.withTransaction
+import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneHistoryAction
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateCodec
+import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.room.AppDatabase
 import me.kafuuneko.rpclient.libs.room.entity.ChatMessage
 import me.kafuuneko.rpclient.libs.room.entity.SceneState
@@ -193,39 +196,80 @@ class SceneStateRepository(
     }
 
     /**
-     * 保留窗口内存在撤销目标时，允许继续回到该快照或会话起点。
+     * 解析保留窗口内的目标快照，只有撤销能回到没有实体记录的会话起点。
      *
-     * @param history 按修订顺序读取的剧情历史。
-     * @return 当前剧情修订是否允许撤销。
+     * @param history 当前会话按修订号升序排列的历史。
+     * @param action 用户选中的历史操作。
+     * @return 可用的目标快照，目标已被裁剪、删除或无需恢复时返回空。
      */
-    fun canUndo(history: List<SceneStateRevision>): Boolean {
-        val target = history.lastOrNull()?.undoRevision ?: return false
-        return target == 0L || history.any { it.revision == target }
+    fun historyTarget(
+        history: List<SceneStateRevision>,
+        action: SceneHistoryAction,
+    ): SceneStateRevision? {
+        val last = history.lastOrNull() ?: return null
+        val revision = when (action) {
+            SceneHistoryAction.Undo -> last.undoRevision
+            SceneHistoryAction.Redo -> last.redoRevision
+            is SceneHistoryAction.Restore -> action.revision
+        }
+        // 起点只作为空快照参与撤销，不额外占用历史窗口。
+        if (revision == 0L && action == SceneHistoryAction.Undo) {
+            return last.copy(revision = 0, stateJson = "{}", undoRevision = -1, redoRevision = -1)
+        }
+        if (revision <= 0 || revision >= last.revision) return null
+        val target = history.find { it.revision == revision } ?: return null
+        if (action is SceneHistoryAction.Restore && target.stateJson == last.stateJson) return null
+        return target
     }
 
     /**
-     * 撤销也追加修订，但下一次撤销沿目标快照的历史继续向前。
+     * 在同一事务内复核修订与等待任务，提交新快照后才使用户确认取消的任务失效。
      *
-     * @param conversation 当前单聊或群聊的唯一标识。
-     * @param expectedRevision 发起操作时读取的修订号，用于拒绝过期写入。
+     * @param conversation 被操作的单聊或群聊。
+     * @param expectedRevision 用户查看或确认时的剧情修订号。
+     * @param action 撤销、重做或指定快照恢复。
+     * @param confirmedInvocationId 用户明确同意取消的待答调用，空值不允许取消任何任务。
+     * @return 当前修订、目标或任务不再匹配时返回 false，保留原状态。
      */
-    suspend fun undo(conversation: ConversationRef, expectedRevision: Long) =
-        mDatabase.withTransaction {
-            // 先核验修订并撤销在途授权，防止旧任务覆盖撤销后的状态。
-            val current = get(conversation)
-            check(current.revision == expectedRevision) { "Scene revision conflict" }
-            val history = revisions(conversation)
-            if (!canUndo(history)) return@withTransaction
-            val last = history.last()
-            val target = history.find { it.revision == last.undoRevision }
-            mRuns.revoke(conversation)
-            append(
-                current,
-                target?.stateJson ?: "{}",
-                last.effectiveAfterMessageId,
-                target?.undoRevision ?: -1
-            )
-        }
+    suspend fun changeHistory(
+        conversation: ConversationRef,
+        expectedRevision: Long,
+        action: SceneHistoryAction,
+        confirmedInvocationId: String? = null,
+    ): Boolean = mDatabase.withTransaction {
+        val current = mDao.get(conversation.key) ?: return@withTransaction false
+        if (current.revision != expectedRevision) return@withTransaction false
+        val history = revisions(conversation)
+        val target = historyTarget(history, action) ?: return@withTransaction false
+        val last = history.last()
+        if (last.revision != current.revision) return@withTransaction false
+
+        // 已恢复执行或刚换成另一条提问时，旧确认不能中断新任务。
+        val run = mRuns.active(conversation)
+        if (run != null) {
+            if (run.state != AgentRunState.WaitingForUser || confirmedInvocationId == null) {
+                return@withTransaction false
+            }
+            val waiting = mRuns.invocations(run.id)
+                .firstOrNull { it.state == ToolInvocationState.AwaitingUser }
+            if (waiting?.id != confirmedInvocationId) return@withTransaction false
+        } else if (confirmedInvocationId != null) return@withTransaction false
+
+        // 撤销和重做分别继承目标的同向链，反向指回当前快照。指定恢复视为一次新编辑。
+        append(
+            current = current,
+            json = target.stateJson,
+            boundary = last.effectiveAfterMessageId,
+            undoRevision = if (action == SceneHistoryAction.Undo) target.undoRevision else current.revision,
+            redoRevision = when (action) {
+                SceneHistoryAction.Undo -> current.revision
+                SceneHistoryAction.Redo -> target.redoRevision
+                is SceneHistoryAction.Restore -> -1
+            },
+        )
+        if (run != null) mRuns.revoke(conversation)
+        true
+    }
 
     /**
      * 在调用方的事务中同步更新当前快照、追加修订并裁剪历史。
@@ -234,12 +278,14 @@ class SceneStateRepository(
      * @param json 本次修订生效后的完整剧情状态。
      * @param boundary 修订生效的消息主键，会话起点使用零。
      * @param undoRevision 下次撤销的目标修订，负值表示无法继续撤销。
+     * @param redoRevision 下次重做的目标修订，新增剧情和时间线回退默认清空。
      */
     private suspend fun append(
         current: SceneState,
         json: String,
         boundary: Long,
-        undoRevision: Long = current.revision
+        undoRevision: Long = current.revision,
+        redoRevision: Long = -1,
     ) {
         // 当前快照和撤销链共享单调版本，撤销也需要分配新版本。
         val next = current.copy(
@@ -255,7 +301,8 @@ class SceneStateRepository(
                 effectiveAfterMessageId = boundary,
                 stateJson = json,
                 createdAt = next.updatedAt,
-                undoRevision = undoRevision
+                undoRevision = undoRevision,
+                redoRevision = redoRevision,
             )
         )
         // 新快照和可见修订已经写入，再裁剪超出保留窗口的记录。

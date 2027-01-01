@@ -379,6 +379,7 @@ object RegexGroupMigration : Migration(6, 7) {
                 `stateJson` TEXT NOT NULL,
                 `createdAt` INTEGER NOT NULL,
                 `undoRevision` INTEGER NOT NULL,
+                `redoRevision` INTEGER NOT NULL,
                 FOREIGN KEY(`conversationKey`) REFERENCES `scene_states`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE
             )
         """.trimIndent()

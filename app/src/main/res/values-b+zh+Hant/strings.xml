@@ -1739,7 +1739,12 @@
     <string name="agent_limit_auto_batches">群聊自動批次數</string>
     <string name="agent_limit_group_seconds">群聊活躍時間上限（秒）</string>
     <string name="agent_limit_watermark">上下文壓縮水位（%）</string>
-    <string name="agent_undo_scene">復原上次劇情變更</string>
+    <string name="agent_undo_scene">復原</string>
+    <string name="agent_redo_scene">重做</string>
+    <string name="agent_scene_restore">還原</string>
+    <string name="agent_scene_restore_title">還原到修訂 %1$d？</string>
+    <string name="agent_scene_cancel_waiting">此操作將取消等待中的 Agent 任務。</string>
+    <string name="agent_scene_history_conflict">劇情或 Agent 任務已變更，請查看後重試。</string>
     <string name="agent_answer">你的回答</string>
     <string name="agent_resume">回答並繼續</string>
     <string name="agent_expand">展開任務</string>
@@ -1798,7 +1803,7 @@
     <string name="agent_scene_revision">修訂 %1$d</string>
     <string name="agent_scene_empty">目前暫無劇情狀態記錄。</string>
     <string name="agent_scene_current">目前狀態</string>
-    <string name="agent_scene_history">最近修訂</string>
+    <string name="agent_scene_history">修訂記錄</string>
     <string name="agent_tool_group_lore">世界書</string>
     <string name="agent_tool_group_chat">聊天歷史</string>
     <string name="agent_tool_group_memory">記憶管理</string>
@@ -1984,7 +1989,6 @@
     <string name="tool_settings_value_label">值</string>
     <string name="tool_settings_deleted_external_tool">已刪除的外部工具</string>
     <string name="file_picker_unavailable">裝置上沒有可用的檔案選擇器。</string>
-    <string name="agent_scene_undo_conflict">劇情狀態已變更，請查看最新修訂後再復原。</string>
     <string name="agent_decline">拒絕</string>
     <string name="agent_policy_entry">Agent 策略</string>
     <string name="agent_policy_tab">策略</string>

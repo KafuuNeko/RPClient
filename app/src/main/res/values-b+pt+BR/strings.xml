@@ -1763,7 +1763,12 @@ Falhas: %2$d</string>
     <string name="agent_limit_auto_batches">Lotes automáticos em grupo</string>
     <string name="agent_limit_group_seconds">Limite de tempo ativo em grupo (segundos)</string>
     <string name="agent_limit_watermark">Limiar de compactação (%)</string>
-    <string name="agent_undo_scene">Desfazer última alteração da cena</string>
+    <string name="agent_undo_scene">Desfazer</string>
+    <string name="agent_redo_scene">Refazer</string>
+    <string name="agent_scene_restore">Restaurar</string>
+    <string name="agent_scene_restore_title">Restaurar a revisão %1$d?</string>
+    <string name="agent_scene_cancel_waiting">Isso cancelará a tarefa pendente do Agente.</string>
+    <string name="agent_scene_history_conflict">A cena ou a tarefa do Agente mudou. Confira e tente novamente.</string>
     <string name="agent_answer">Sua resposta</string>
     <string name="agent_resume">Responder e continuar</string>
     <string name="agent_expand">Expandir tarefa</string>
@@ -1821,8 +1826,8 @@ Falhas: %2$d</string>
     <string name="agent_scene_title">Estado da cena</string>
     <string name="agent_scene_revision">Rev. %1$d</string>
     <string name="agent_scene_empty">Nenhum estado da cena registrado ainda.</string>
-    <string name="agent_scene_current">Estado atual</string>
-    <string name="agent_scene_history">Alterações recentes</string>
+    <string name="agent_scene_current">Atual</string>
+    <string name="agent_scene_history">Histórico</string>
     <string name="agent_tool_group_lore">Livro do mundo</string>
     <string name="agent_tool_group_chat">Histórico do chat</string>
     <string name="agent_tool_group_memory">Memória</string>
@@ -2012,7 +2017,6 @@ Falhas: %2$d</string>
     <string name="tool_settings_value_label">Valor</string>
     <string name="tool_settings_deleted_external_tool">Ferramenta externa excluída</string>
     <string name="file_picker_unavailable">Nenhum aplicativo pode abrir o seletor de arquivos.</string>
-    <string name="agent_scene_undo_conflict">A cena mudou. Confira a última revisão antes de desfazer.</string>
     <string name="agent_decline">Recusar</string>
     <string name="agent_policy_entry">Políticas do agente</string>
     <string name="agent_policy_tab">Política</string>

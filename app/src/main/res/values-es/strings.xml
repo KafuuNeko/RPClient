@@ -1760,7 +1760,12 @@
     <string name="agent_limit_auto_batches">Lotes grupales automáticos</string>
     <string name="agent_limit_group_seconds">Límite de tiempo activo del grupo (segundos)</string>
     <string name="agent_limit_watermark">Umbral de compresión (%)</string>
-    <string name="agent_undo_scene">Deshacer último cambio de escena</string>
+    <string name="agent_undo_scene">Deshacer</string>
+    <string name="agent_redo_scene">Rehacer</string>
+    <string name="agent_scene_restore">Restaurar</string>
+    <string name="agent_scene_restore_title">¿Restaurar la revisión %1$d?</string>
+    <string name="agent_scene_cancel_waiting">Se cancelará la tarea pendiente del agente.</string>
+    <string name="agent_scene_history_conflict">La escena o la tarea del agente ha cambiado. Revísala e inténtalo de nuevo.</string>
     <string name="agent_answer">Tu respuesta</string>
     <string name="agent_resume">Responder y continuar</string>
     <string name="agent_expand">Expandir tarea</string>
@@ -1819,7 +1824,7 @@
     <string name="agent_scene_revision">Rev. %1$d</string>
     <string name="agent_scene_empty">Aún no hay estado de escena registrado.</string>
     <string name="agent_scene_current">Estado actual</string>
-    <string name="agent_scene_history">Cambios recientes</string>
+    <string name="agent_scene_history">Historial</string>
     <string name="agent_tool_group_lore">Libro del mundo</string>
     <string name="agent_tool_group_chat">Historial del chat</string>
     <string name="agent_tool_group_memory">Memoria</string>
@@ -2009,7 +2014,6 @@
     <string name="tool_settings_value_label">Valor</string>
     <string name="tool_settings_deleted_external_tool">Herramienta externa eliminada</string>
     <string name="file_picker_unavailable">Ninguna aplicación puede abrir el selector de archivos.</string>
-    <string name="agent_scene_undo_conflict">La escena ha cambiado. Revisa la última versión antes de deshacer.</string>
     <string name="agent_decline">Rechazar</string>
     <string name="agent_policy_entry">Políticas del agente</string>
     <string name="agent_policy_tab">Política</string>

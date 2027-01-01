@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "6fca8a4b12f47a524e8e3eb28c44007c",
+    "identityHash": "57ffa2f7da0df6705af0809f4119e9c0",
     "entities": [
       {
         "tableName": "mcp_connections",
@@ -988,7 +988,7 @@
       },
       {
         "tableName": "scene_state_revisions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `conversationKey` TEXT NOT NULL, `revision` INTEGER NOT NULL, `effectiveAfterMessageId` INTEGER NOT NULL, `stateJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `undoRevision` INTEGER NOT NULL, FOREIGN KEY(`conversationKey`) REFERENCES `scene_states`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `conversationKey` TEXT NOT NULL, `revision` INTEGER NOT NULL, `effectiveAfterMessageId` INTEGER NOT NULL, `stateJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `undoRevision` INTEGER NOT NULL, `redoRevision` INTEGER NOT NULL, FOREIGN KEY(`conversationKey`) REFERENCES `scene_states`(`conversationKey`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -1029,6 +1029,12 @@
           {
             "fieldPath": "undoRevision",
             "columnName": "undoRevision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "redoRevision",
+            "columnName": "redoRevision",
             "affinity": "INTEGER",
             "notNull": true
           }
@@ -4736,7 +4742,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6fca8a4b12f47a524e8e3eb28c44007c')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '57ffa2f7da0df6705af0809f4119e9c0')"
     ]
   }
 }

@@ -1759,7 +1759,12 @@
     <string name="agent_limit_auto_batches">Lots automatiques en groupe</string>
     <string name="agent_limit_group_seconds">Limite de temps actif du groupe (secondes)</string>
     <string name="agent_limit_watermark">Seuil de compression (%)</string>
-    <string name="agent_undo_scene">Annuler le dernier changement de scène</string>
+    <string name="agent_undo_scene">Annuler</string>
+    <string name="agent_redo_scene">Rétablir</string>
+    <string name="agent_scene_restore">Restaurer</string>
+    <string name="agent_scene_restore_title">Restaurer la révision %1$d ?</string>
+    <string name="agent_scene_cancel_waiting">La tâche en attente de l’agent sera annulée.</string>
+    <string name="agent_scene_history_conflict">La scène ou la tâche de l’agent a changé. Vérifiez et réessayez.</string>
     <string name="agent_answer">Votre réponse</string>
     <string name="agent_resume">Répondre et reprendre</string>
     <string name="agent_expand">Développer la tâche</string>
@@ -1818,7 +1823,7 @@
     <string name="agent_scene_revision">Rév. %1$d</string>
     <string name="agent_scene_empty">Aucun état de scène enregistré pour le moment.</string>
     <string name="agent_scene_current">État actuel</string>
-    <string name="agent_scene_history">Modifications récentes</string>
+    <string name="agent_scene_history">Historique</string>
     <string name="agent_tool_group_lore">Livre d’univers</string>
     <string name="agent_tool_group_chat">Historique du chat</string>
     <string name="agent_tool_group_memory">Mémoire</string>
@@ -2008,7 +2013,6 @@
     <string name="tool_settings_value_label">Valeur</string>
     <string name="tool_settings_deleted_external_tool">Outil externe supprimé</string>
     <string name="file_picker_unavailable">Aucune application ne peut ouvrir le sélecteur de fichiers.</string>
-    <string name="agent_scene_undo_conflict">La scène a changé. Vérifiez sa dernière version avant d’annuler.</string>
     <string name="agent_decline">Refuser</string>
     <string name="agent_policy_entry">Stratégies de l’agent</string>
     <string name="agent_policy_tab">Politique</string>

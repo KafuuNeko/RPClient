@@ -3,6 +3,13 @@ package me.kafuuneko.rpclient.libs.agent.model
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 
+/** 用户主动选择的剧情历史操作，恢复目标只在当前会话中解析。 */
+sealed interface SceneHistoryAction {
+    data object Undo : SceneHistoryAction
+    data object Redo : SceneHistoryAction
+    data class Restore(val revision: Long) : SceneHistoryAction
+}
+
 /** 单项剧情变更；value 为 null 表示删除键，JSON null 不作为剧情值保存。 */
 data class SceneStateChange(val path: List<String>, val value: JsonElement?)
 

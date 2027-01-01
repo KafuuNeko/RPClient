@@ -1739,7 +1739,12 @@
     <string name="agent_limit_auto_batches">그룹 자동 배치 수</string>
     <string name="agent_limit_group_seconds">그룹 활성 시간 제한(초)</string>
     <string name="agent_limit_watermark">컨텍스트 압축 기준(%)</string>
-    <string name="agent_undo_scene">마지막 장면 변경 실행 취소</string>
+    <string name="agent_undo_scene">실행 취소</string>
+    <string name="agent_redo_scene">다시 실행</string>
+    <string name="agent_scene_restore">복원</string>
+    <string name="agent_scene_restore_title">수정본 %1$d(으)로 복원할까요?</string>
+    <string name="agent_scene_cancel_waiting">대기 중인 에이전트 작업이 취소됩니다.</string>
+    <string name="agent_scene_history_conflict">장면 또는 에이전트 작업이 변경되었습니다. 확인 후 다시 시도하세요.</string>
     <string name="agent_answer">답변</string>
     <string name="agent_resume">답변 후 재개</string>
     <string name="agent_expand">작업 펼치기</string>
@@ -1798,7 +1803,7 @@
     <string name="agent_scene_revision">리비전 %1$d</string>
     <string name="agent_scene_empty">기록된 장면 상태가 없습니다.</string>
     <string name="agent_scene_current">현재 상태</string>
-    <string name="agent_scene_history">최근 변경</string>
+    <string name="agent_scene_history">변경 기록</string>
     <string name="agent_tool_group_lore">월드북</string>
     <string name="agent_tool_group_chat">채팅 기록</string>
     <string name="agent_tool_group_memory">기억</string>
@@ -1984,7 +1989,6 @@
     <string name="tool_settings_value_label">값</string>
     <string name="tool_settings_deleted_external_tool">삭제된 외부 도구</string>
     <string name="file_picker_unavailable">파일 선택기를 열 수 있는 앱이 없습니다.</string>
-    <string name="agent_scene_undo_conflict">장면이 변경되었습니다. 실행 취소 전에 최신 버전을 확인하세요.</string>
     <string name="agent_decline">거절</string>
     <string name="agent_policy_entry">에이전트 정책</string>
     <string name="agent_policy_tab">정책</string>

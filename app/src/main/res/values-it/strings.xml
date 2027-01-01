@@ -1738,7 +1738,12 @@ Non riusciti: %2$d</string>
     <string name="agent_limit_auto_batches">Lotti automatici di gruppo</string>
     <string name="agent_limit_group_seconds">Limite di tempo attivo di gruppo (secondi)</string>
     <string name="agent_limit_watermark">Soglia di compressione (%)</string>
-    <string name="agent_undo_scene">Annulla ultima modifica della scena</string>
+    <string name="agent_undo_scene">Annulla</string>
+    <string name="agent_redo_scene">Ripeti</string>
+    <string name="agent_scene_restore">Ripristina</string>
+    <string name="agent_scene_restore_title">Ripristinare la revisione %1$d?</string>
+    <string name="agent_scene_cancel_waiting">L’attività in attesa dell’agente verrà annullata.</string>
+    <string name="agent_scene_history_conflict">La scena o l’attività dell’agente è cambiata. Controlla e riprova.</string>
     <string name="agent_answer">La tua risposta</string>
     <string name="agent_resume">Rispondi e riprendi</string>
     <string name="agent_expand">Espandi attività</string>
@@ -1797,7 +1802,7 @@ Non riusciti: %2$d</string>
     <string name="agent_scene_revision">Rev. %1$d</string>
     <string name="agent_scene_empty">Nessuno stato della scena registrato.</string>
     <string name="agent_scene_current">Stato attuale</string>
-    <string name="agent_scene_history">Modifiche recenti</string>
+    <string name="agent_scene_history">Cronologia</string>
     <string name="agent_tool_group_lore">Libro del mondo</string>
     <string name="agent_tool_group_chat">Cronologia chat</string>
     <string name="agent_tool_group_memory">Memoria</string>
@@ -1987,7 +1992,6 @@ Non riusciti: %2$d</string>
     <string name="tool_settings_value_label">Valore</string>
     <string name="tool_settings_deleted_external_tool">Strumento esterno eliminato</string>
     <string name="file_picker_unavailable">Nessuna app può aprire il selettore di file.</string>
-    <string name="agent_scene_undo_conflict">La scena è cambiata. Controlla la versione più recente prima di annullare.</string>
     <string name="agent_decline">Rifiuta</string>
     <string name="agent_policy_entry">Regole dell’agente</string>
     <string name="agent_policy_tab">Criteri</string>

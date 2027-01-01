@@ -1751,7 +1751,12 @@
     <string name="agent_limit_auto_batches">Automatische Gruppenrunden</string>
     <string name="agent_limit_group_seconds">Aktive Zeit im Gruppenchat (Sekunden)</string>
     <string name="agent_limit_watermark">Komprimierungsschwelle (%)</string>
-    <string name="agent_undo_scene">Letzte Szenenänderung rückgängig</string>
+    <string name="agent_undo_scene">Rückgängig</string>
+    <string name="agent_redo_scene">Wiederholen</string>
+    <string name="agent_scene_restore">Wiederherstellen</string>
+    <string name="agent_scene_restore_title">Revision %1$d wiederherstellen?</string>
+    <string name="agent_scene_cancel_waiting">Die wartende Agent-Aufgabe wird abgebrochen.</string>
+    <string name="agent_scene_history_conflict">Szene oder Agent-Aufgabe geändert. Bitte prüfen und erneut versuchen.</string>
     <string name="agent_answer">Deine Antwort</string>
     <string name="agent_resume">Antworten und fortsetzen</string>
     <string name="agent_expand">Aufgabe aufklappen</string>
@@ -1809,8 +1814,8 @@
     <string name="agent_scene_title">Szenenstatus</string>
     <string name="agent_scene_revision">Rev. %1$d</string>
     <string name="agent_scene_empty">Noch kein Szenenstatus erfasst.</string>
-    <string name="agent_scene_current">Aktueller Status</string>
-    <string name="agent_scene_history">Letzte Änderungen</string>
+    <string name="agent_scene_current">Aktuell</string>
+    <string name="agent_scene_history">Verlauf</string>
     <string name="agent_tool_group_lore">Weltenbuch</string>
     <string name="agent_tool_group_chat">Chatverlauf</string>
     <string name="agent_tool_group_memory">Erinnerungen</string>
@@ -1998,7 +2003,6 @@
     <string name="tool_settings_value_label">Wert</string>
     <string name="tool_settings_deleted_external_tool">Gelöschtes externes Werkzeug</string>
     <string name="file_picker_unavailable">Keine App kann die Dateiauswahl öffnen.</string>
-    <string name="agent_scene_undo_conflict">Der Szenenstand hat sich geändert. Prüfe vor dem Rückgängigmachen die aktuelle Version.</string>
     <string name="agent_decline">Ablehnen</string>
     <string name="agent_policy_entry">Agentenrichtlinien</string>
     <string name="agent_policy_tab">Richtlinie</string>

@@ -3,11 +3,11 @@ package me.kafuuneko.rpclient.feature.agent
 import androidx.annotation.StringRes
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneChange
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneConfirmation
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneDomain
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
@@ -20,6 +20,7 @@ import me.kafuuneko.rpclient.libs.agent.connection.mcp.McpRepository
 import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneHistoryAction
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentApplicationScope
 import me.kafuuneko.rpclient.libs.agent.runtime.AgentProgressStore
@@ -37,6 +38,8 @@ import me.kafuuneko.rpclient.libs.room.repository.AgentRunRepository
 import me.kafuuneko.rpclient.libs.room.repository.ChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.GroupChatRepository
 import me.kafuuneko.rpclient.libs.room.repository.SceneStateRepository
+
+private const val SCENE_HISTORY_PAGE_SIZE = 5
 
 /**
  * 两种聊天页面共用的 Agent 状态映射及设置操作，不持有页面或 Compose 状态。
@@ -191,32 +194,44 @@ class AgentUiCoordinator(
         }
     }
 
-    /** @return 附带当前剧情快照及最近修订的设置状态。 */
+    /** 从同一批修订生成快照和操作状态，避免并发提交时混用两个版本。 */
     private suspend fun loadSettings(
         conversation: ConversationRef,
-        base: AgentUiState
+        base: AgentUiState,
+        loadMore: Boolean = false,
     ): AgentUiState {
-        // 每项差异以同一会话的前一份完整快照为基线。
         val policy = mRuns.policy()
-        val scene = mScenes.get(conversation)
         val revisions = mScenes.revisions(conversation)
-        val history = revisions.takeLast(5).map { revision ->
-            val previousJson =
-                revisions.lastOrNull { it.revision < revision.revision }?.stateJson ?: "{}"
+        val latest = revisions.lastOrNull()
+        val current = latest?.stateJson ?: "{}"
+        // 只解析新增的一页，修订改变后丢弃旧差异并重新定位到最新一页。
+        val sameRevision = latest?.revision == base.sceneRevision
+        val loaded = base.sceneHistory.takeIf { loadMore && sameRevision }.orEmpty()
+        val count = if (!loadMore && sameRevision) {
+            maxOf(SCENE_HISTORY_PAGE_SIZE, base.sceneHistory.size)
+        } else SCENE_HISTORY_PAGE_SIZE
+        val indices = revisions.indices.reversed().drop(loaded.size).take(count)
+        val history = loaded + indices.map { index ->
+            val revision = revisions[index]
+            val previousJson = revisions.getOrNull(index - 1)?.stateJson ?: "{}"
             AgentSceneRevisionItem(
                 revision = revision.revision,
                 changes = sceneDifference(previousJson, revision.stateJson),
+                canRestore = revision.stateJson != current,
             )
-        }.reversed()
+        }
+        // 目标可能已超出保留窗口，不能只依据修订号判断按钮是否可用。
         return base.copy(
             settingsLoaded = true,
             policyName = policy.name,
             policyNameRes = R.string.agent_policy_default.takeIf { policy.id < 0 },
-            sceneSections = sceneSections(scene.stateJson),
-            sceneFormatted = formatSceneJson(scene.stateJson),
-            sceneRevision = scene.revision,
-            canUndoScene = mScenes.canUndo(revisions),
+            sceneSections = sceneSections(current),
+            sceneFormatted = formatSceneJson(current),
+            sceneRevision = latest?.revision ?: 0,
+            canUndoScene = mScenes.historyTarget(revisions, SceneHistoryAction.Undo) != null,
+            canRedoScene = mScenes.historyTarget(revisions, SceneHistoryAction.Redo) != null,
             sceneHistory = history,
+            hasMoreSceneHistory = history.size < revisions.size,
         )
     }
 
@@ -234,6 +249,11 @@ class AgentUiCoordinator(
                 dialog = AgentDialogState.Scene(),
                 errorRes = null
             )
+
+            AgentUiAction.DismissSceneConfirmation -> {
+                if (state.dialog !is AgentDialogState.Scene) return state
+                state.copy(dialog = AgentDialogState.Scene())
+            }
 
             AgentUiAction.DismissSettingsDialog -> state.copy(
                 dialog = AgentDialogState.None,
@@ -260,7 +280,7 @@ class AgentUiCoordinator(
     }
 
     /**
-     * 保存会话开关、撤销剧情修订、关闭错误任务卡或停止 Agent 运行，并刷新面板。
+     * 保存会话开关、切换剧情修订、关闭错误任务卡或停止 Agent 运行，并刷新面板。
      *
      * @param conversation 当前会话引用。
      * @param state 触发操作时的 Agent 状态。
@@ -297,7 +317,18 @@ class AgentUiCoordinator(
             }
         }
 
-        AgentUiAction.UndoScene -> undoScene(conversation, state)
+        AgentUiAction.LoadMoreSceneHistory -> {
+            if (state.dialog is AgentDialogState.Scene && state.hasMoreSceneHistory) {
+                loadSettings(conversation, state, loadMore = true)
+            } else state
+        }
+
+        is AgentUiAction.ChangeScene -> requestSceneChange(conversation, state, action)
+        AgentUiAction.ConfirmSceneChange -> {
+            val pending = (state.dialog as? AgentDialogState.Scene)?.confirmation
+            if (pending == null) state else commitSceneChange(conversation, state, pending)
+        }
+
         is AgentUiAction.ToggleEnabled -> {
             mRuns.setEnabled(conversation, action.enabled)
             if (!action.enabled) stopActive(conversation)
@@ -311,22 +342,66 @@ class AgentUiCoordinator(
         else -> state
     }
 
-    /** 将当前会话恢复到上一份剧情快照，保留撤销对应的新修订。 */
-    private suspend fun undoScene(
+    /** 普通撤销与重做直接提交，恢复指定版本或取消等待任务前先展示本次实际差异。 */
+    private suspend fun requestSceneChange(
         conversation: ConversationRef,
-        state: AgentUiState
+        state: AgentUiState,
+        request: AgentUiAction.ChangeScene,
     ): AgentUiState {
-        // 先中止当前会话的活动运行，避免撤销期间并发写入冲突。
-        stopActive(conversation)
-        return try {
-            mScenes.undo(conversation, state.sceneRevision)
-            load(conversation, state.copy(dialog = AgentDialogState.Scene()), settings = true)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: IllegalStateException) {
-            val refreshed = load(conversation, state, settings = true)
-            refreshed.copy(dialog = AgentDialogState.Scene(R.string.agent_scene_undo_conflict))
+        val dialog = state.dialog as? AgentDialogState.Scene ?: return state
+        if (dialog.confirmation != null || request.expectedRevision != state.sceneRevision) return state
+        val action = request.action
+        val pending = AgentSceneConfirmation(
+            action = action,
+            expectedRevision = request.expectedRevision,
+            waitingInvocationId = state.question?.invocationId,
+            changes = emptyList(),
+        )
+        if (pending.waitingInvocationId == null && action !is SceneHistoryAction.Restore) {
+            return commitSceneChange(conversation, state, pending)
         }
+
+        // 对比当前快照和目标快照，历史卡片上的差异基线是另一份修订。
+        val history = mScenes.revisions(conversation)
+        val target = mScenes.historyTarget(history, action)
+        if (target == null || history.last().revision != request.expectedRevision) {
+            return refreshScene(conversation, state, committed = false)
+        }
+        val changes = sceneDifference(history.last().stateJson, target.stateJson)
+        return state.copy(
+            dialog = AgentDialogState.Scene(confirmation = pending.copy(changes = changes)),
+        )
+    }
+
+    /** 只在确认时提交，冲突不会提前停止正在生成或等待的任务。 */
+    private suspend fun commitSceneChange(
+        conversation: ConversationRef,
+        state: AgentUiState,
+        pending: AgentSceneConfirmation,
+    ): AgentUiState {
+        val committed = mManager().commitSceneWhenIdle(conversation) {
+            mScenes.changeHistory(
+                conversation = conversation,
+                expectedRevision = pending.expectedRevision,
+                action = pending.action,
+                confirmedInvocationId = pending.waitingInvocationId,
+            )
+        }
+        return refreshScene(conversation, state, committed)
+    }
+
+    /** 更新任务卡和剧情快照，清除已消费或过期的确认。 */
+    private suspend fun refreshScene(
+        conversation: ConversationRef,
+        state: AgentUiState,
+        committed: Boolean,
+    ): AgentUiState {
+        val error = R.string.agent_scene_history_conflict.takeUnless { committed }
+        return load(
+            conversation = conversation,
+            previous = state.copy(dialog = AgentDialogState.Scene(error = error)),
+            settings = true,
+        )
     }
 
     /**

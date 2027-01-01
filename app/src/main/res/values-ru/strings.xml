@@ -1772,7 +1772,12 @@
     <string name="agent_limit_auto_batches">Автоматические пакеты в группе</string>
     <string name="agent_limit_group_seconds">Лимит активного времени в группе (секунды)</string>
     <string name="agent_limit_watermark">Порог сжатия (%)</string>
-    <string name="agent_undo_scene">Отменить последнее изменение сцены</string>
+    <string name="agent_undo_scene">Отменить</string>
+    <string name="agent_redo_scene">Повторить</string>
+    <string name="agent_scene_restore">Восстановить</string>
+    <string name="agent_scene_restore_title">Вернуться к версии %1$d?</string>
+    <string name="agent_scene_cancel_waiting">Ожидающая задача агента будет отменена.</string>
+    <string name="agent_scene_history_conflict">Сцена или задача агента изменилась. Проверьте и повторите попытку.</string>
     <string name="agent_answer">Ваш ответ</string>
     <string name="agent_resume">Ответить и продолжить</string>
     <string name="agent_expand">Развернуть задачу</string>
@@ -1830,8 +1835,8 @@
     <string name="agent_scene_title">Состояние сцены</string>
     <string name="agent_scene_revision">Версия %1$d</string>
     <string name="agent_scene_empty">Состояние сцены ещё не записано.</string>
-    <string name="agent_scene_current">Текущее состояние</string>
-    <string name="agent_scene_history">Недавние изменения</string>
+    <string name="agent_scene_current">Сейчас</string>
+    <string name="agent_scene_history">История</string>
     <string name="agent_tool_group_lore">Книга мира</string>
     <string name="agent_tool_group_chat">История чата</string>
     <string name="agent_tool_group_memory">Память</string>
@@ -2023,7 +2028,6 @@
     <string name="tool_settings_value_label">Значение</string>
     <string name="tool_settings_deleted_external_tool">Удалённый внешний инструмент</string>
     <string name="file_picker_unavailable">Нет приложения для выбора файла.</string>
-    <string name="agent_scene_undo_conflict">Сцена изменилась. Перед отменой проверьте последнюю версию.</string>
     <string name="agent_decline">Отклонить</string>
     <string name="agent_policy_entry">Политики агента</string>
     <string name="agent_policy_tab">Политика</string>

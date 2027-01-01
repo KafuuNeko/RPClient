@@ -1746,7 +1746,12 @@ Gagal: %2$d</string>
     <string name="agent_limit_auto_batches">Batch grup otomatis</string>
     <string name="agent_limit_group_seconds">Batas waktu aktif grup (detik)</string>
     <string name="agent_limit_watermark">Ambang pemadatan (%)</string>
-    <string name="agent_undo_scene">Batalkan perubahan adegan terakhir</string>
+    <string name="agent_undo_scene">Urungkan</string>
+    <string name="agent_redo_scene">Ulangi</string>
+    <string name="agent_scene_restore">Pulihkan</string>
+    <string name="agent_scene_restore_title">Pulihkan revisi %1$d?</string>
+    <string name="agent_scene_cancel_waiting">Tugas Agen yang menunggu akan dibatalkan.</string>
+    <string name="agent_scene_history_conflict">Adegan atau tugas Agen berubah. Periksa dan coba lagi.</string>
     <string name="agent_answer">Jawaban Anda</string>
     <string name="agent_resume">Jawab dan lanjutkan</string>
     <string name="agent_expand">Perluas tugas</string>
@@ -1804,8 +1809,8 @@ Gagal: %2$d</string>
     <string name="agent_scene_title">Status adegan</string>
     <string name="agent_scene_revision">Rev. %1$d</string>
     <string name="agent_scene_empty">Belum ada status adegan yang tercatat.</string>
-    <string name="agent_scene_current">Status saat ini</string>
-    <string name="agent_scene_history">Perubahan terbaru</string>
+    <string name="agent_scene_current">Saat ini</string>
+    <string name="agent_scene_history">Riwayat</string>
     <string name="agent_tool_group_lore">Buku dunia</string>
     <string name="agent_tool_group_chat">Riwayat chat</string>
     <string name="agent_tool_group_memory">Memori</string>
@@ -1991,7 +1996,6 @@ Gagal: %2$d</string>
     <string name="tool_settings_value_label">Nilai</string>
     <string name="tool_settings_deleted_external_tool">Alat eksternal yang dihapus</string>
     <string name="file_picker_unavailable">Tidak ada aplikasi untuk memilih berkas.</string>
-    <string name="agent_scene_undo_conflict">Adegan telah berubah. Periksa revisi terbaru sebelum membatalkan perubahan.</string>
     <string name="agent_decline">Tolak</string>
     <string name="agent_policy_entry">Kebijakan agen</string>
     <string name="agent_policy_tab">Kebijakan</string>

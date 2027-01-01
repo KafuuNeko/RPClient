@@ -1746,7 +1746,12 @@ Thất bại: %2$d</string>
     <string name="agent_limit_auto_batches">Số lượt nhóm tự động</string>
     <string name="agent_limit_group_seconds">Giới hạn thời gian hoạt động nhóm (giây)</string>
     <string name="agent_limit_watermark">Ngưỡng nén ngữ cảnh (%)</string>
-    <string name="agent_undo_scene">Hoàn tác thay đổi cảnh cuối</string>
+    <string name="agent_undo_scene">Hoàn tác</string>
+    <string name="agent_redo_scene">Làm lại</string>
+    <string name="agent_scene_restore">Khôi phục</string>
+    <string name="agent_scene_restore_title">Khôi phục bản sửa đổi %1$d?</string>
+    <string name="agent_scene_cancel_waiting">Tác vụ Agent đang chờ sẽ bị hủy.</string>
+    <string name="agent_scene_history_conflict">Cảnh hoặc tác vụ Agent đã thay đổi. Hãy kiểm tra và thử lại.</string>
     <string name="agent_answer">Câu trả lời của bạn</string>
     <string name="agent_resume">Trả lời và tiếp tục</string>
     <string name="agent_expand">Mở rộng tác vụ</string>
@@ -1804,8 +1809,8 @@ Thất bại: %2$d</string>
     <string name="agent_scene_title">Trạng thái cảnh</string>
     <string name="agent_scene_revision">Bản %1$d</string>
     <string name="agent_scene_empty">Chưa có trạng thái cảnh nào được ghi nhận.</string>
-    <string name="agent_scene_current">Trạng thái hiện tại</string>
-    <string name="agent_scene_history">Thay đổi gần đây</string>
+    <string name="agent_scene_current">Hiện tại</string>
+    <string name="agent_scene_history">Lịch sử</string>
     <string name="agent_tool_group_lore">Sách thế giới</string>
     <string name="agent_tool_group_chat">Lịch sử trò chuyện</string>
     <string name="agent_tool_group_memory">Ký ức</string>
@@ -1991,7 +1996,6 @@ Thất bại: %2$d</string>
     <string name="tool_settings_value_label">Giá trị</string>
     <string name="tool_settings_deleted_external_tool">Công cụ bên ngoài đã xóa</string>
     <string name="file_picker_unavailable">Không có ứng dụng nào để chọn tệp.</string>
-    <string name="agent_scene_undo_conflict">Cảnh đã thay đổi. Hãy kiểm tra phiên bản mới nhất trước khi hoàn tác.</string>
     <string name="agent_decline">Từ chối</string>
     <string name="agent_policy_entry">Chính sách tác nhân</string>
     <string name="agent_policy_tab">Chính sách</string>

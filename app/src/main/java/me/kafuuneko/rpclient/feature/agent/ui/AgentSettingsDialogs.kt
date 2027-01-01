@@ -13,10 +13,12 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,11 +28,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.DataObject
@@ -43,9 +50,9 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -53,8 +60,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -63,9 +72,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,12 +89,15 @@ import androidx.compose.ui.window.DialogProperties
 import me.kafuuneko.rpclient.R
 import me.kafuuneko.rpclient.feature.agent.model.AgentDialogState
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneChange
+import me.kafuuneko.rpclient.feature.agent.model.AgentSceneConfirmation
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneDomain
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRevisionItem
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneRow
 import me.kafuuneko.rpclient.feature.agent.model.AgentSceneSection
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiAction
 import me.kafuuneko.rpclient.feature.agent.model.AgentUiState
+import me.kafuuneko.rpclient.libs.agent.model.SceneHistoryAction
+import me.kafuuneko.rpclient.ui.dialog.AppConfirmDialog
 import me.kafuuneko.rpclient.ui.dialog.AppDialogScaffold
 import me.kafuuneko.rpclient.ui.dialog.dialogButtonColors
 import me.kafuuneko.rpclient.ui.dialog.dialogControlColor
@@ -93,6 +107,7 @@ import me.kafuuneko.rpclient.ui.widgets.AppSurface
 import me.kafuuneko.rpclient.ui.widgets.RpIconBubble
 import me.kafuuneko.rpclient.ui.widgets.RpMetaPill
 import me.kafuuneko.rpclient.ui.widgets.RpSegmentedTabs
+import me.kafuuneko.rpclient.ui.widgets.draggableLazyListScrollIndicator
 import me.kafuuneko.rpclient.ui.widgets.draggableScrollIndicator
 
 /** 剧情状态弹窗的分段页签，隔离当前快照与近期修订记录。 */
@@ -116,8 +131,10 @@ fun AgentSettingsDialogHost(
     state: AgentUiState,
     emit: (AgentUiAction) -> Unit,
 ) {
-    if (state.dialog is AgentDialogState.Scene) {
-        AgentSceneStateDialog(state = state, emit = emit)
+    val dialog = state.dialog as? AgentDialogState.Scene ?: return
+    AgentSceneStateDialog(state = state, emit = emit)
+    dialog.confirmation?.let { confirmation ->
+        AgentSceneConfirmationDialog(confirmation = confirmation, emit = emit)
     }
 }
 
@@ -125,7 +142,7 @@ fun AgentSettingsDialogHost(
  * 展示结构化剧情状态快照、近期修订差异与撤销入口。
  *
  * - 当存在历史修订时通过分段页签隔离当前状态与修订记录，避免单一滚动区过长。
- * - 将撤销操作降级为带图标的次级描边按钮，减少查看剧情状态时的误触风险。
+ * - 方向操作并排放置，滚动历史时始终保留底部入口。
  *
  * @param state 当前页面持有的 Agent 展示状态。
  * @param emit 将用户操作交回页面处理的回调。
@@ -141,12 +158,10 @@ private fun AgentSceneStateDialog(
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     val activeTab = if (hasHistory) selectedTab else SceneDialogTab.Current
     // 两个页签维护独立滚动位置，来回核对当前状态与修订记录时无需重新翻找。
-    val currentScrollState = rememberScrollState()
-    val historyScrollState = rememberScrollState()
-    val activeScrollState = if (activeTab == SceneDialogTab.Current) {
-        currentScrollState
-    } else {
-        historyScrollState
+    val currentScrollState = key(state.sceneRevision) { rememberScrollState() }
+    val historyListState = key(state.sceneRevision) { rememberLazyListState() }
+    val changeScene: (SceneHistoryAction) -> Unit = { action ->
+        emit(AgentUiAction.ChangeScene(action = action, expectedRevision = state.sceneRevision))
     }
 
     // 复用公共弹窗容器与头部样式，内部自行固定分段页签与底栏操作区，让长内容独立滚动。
@@ -188,20 +203,29 @@ private fun AgentSceneStateDialog(
                     },
                 )
             }
-            AgentSceneScrollViewport(
-                scrollState = activeScrollState,
-                modifier = Modifier
-                    .weight(weight = 1f, fill = false)
-                    .fillMaxWidth(),
-            ) {
-                when (activeTab) {
-                    SceneDialogTab.Current -> AgentSceneSnapshotTab(state = state)
-                    SceneDialogTab.History -> AgentSceneHistoryTab(sceneHistory = state.sceneHistory)
+            val viewport = Modifier.weight(weight = 1f, fill = false).fillMaxWidth()
+            when (activeTab) {
+                SceneDialogTab.Current -> AgentSceneScrollViewport(
+                    scrollState = currentScrollState,
+                    modifier = viewport,
+                ) {
+                    AgentSceneSnapshotTab(state = state)
                 }
+
+                SceneDialogTab.History -> AgentSceneHistoryTab(
+                    sceneHistory = state.sceneHistory,
+                    listState = historyListState,
+                    hasMore = state.hasMoreSceneHistory,
+                    onLoadMore = { emit(AgentUiAction.LoadMoreSceneHistory) },
+                    onRestore = { changeScene(SceneHistoryAction.Restore(it)) },
+                    modifier = viewport,
+                )
             }
             AgentSceneDialogFooter(
+                showHistoryActions = hasHistory,
                 canUndo = state.canUndoScene,
-                onUndo = { emit(AgentUiAction.UndoScene) },
+                canRedo = state.canRedoScene,
+                onChange = changeScene,
                 onClose = { emit(AgentUiAction.DismissSettingsDialog) },
             )
         }
@@ -835,17 +859,77 @@ private fun AgentSceneRawJsonCard(
     }
 }
 
-/** 展示近期剧情状态修订记录及结构化差异。 */
+/** 复用修订差异样式，预览本次确认后会生效的变更。 */
 @Composable
-private fun AgentSceneHistoryTab(sceneHistory: List<AgentSceneRevisionItem>) {
-    sceneHistory.forEach { revision ->
-        AgentSceneRevisionCard(revision = revision)
+private fun AgentSceneConfirmationDialog(
+    confirmation: AgentSceneConfirmation,
+    emit: (AgentUiAction) -> Unit,
+) {
+    val title = when (val action = confirmation.action) {
+        SceneHistoryAction.Undo -> stringResource(R.string.agent_undo_scene)
+        SceneHistoryAction.Redo -> stringResource(R.string.agent_redo_scene)
+        is SceneHistoryAction.Restore -> stringResource(
+            R.string.agent_scene_restore_title,
+            action.revision
+        )
+    }
+    // 等待任务与剧情变更只确认一次，取消后保留原页签及滚动位置。
+    val warning = if (confirmation.waitingInvocationId != null) {
+        stringResource(R.string.agent_scene_cancel_waiting)
+    } else null
+    AppConfirmDialog(
+        onDismissRequest = { emit(AgentUiAction.DismissSceneConfirmation) },
+        title = title,
+        badgeIcon = Icons.Rounded.Restore,
+        message = warning,
+        onConfirm = { emit(AgentUiAction.ConfirmSceneChange) },
+    ) {
+        AgentSceneScrollViewport(scrollState = rememberScrollState()) {
+            confirmation.changes.forEach { change ->
+                AgentSceneChangeItem(change = change)
+            }
+        }
     }
 }
 
-/** 渲染单次修订记录卡片，按领域和条目逐项展示新增、更新或删除差异。 */
+/** 按需加载保留窗口内的历史，长列表只组合可见的修订卡片。 */
 @Composable
-private fun AgentSceneRevisionCard(revision: AgentSceneRevisionItem) {
+private fun AgentSceneHistoryTab(
+    sceneHistory: List<AgentSceneRevisionItem>,
+    listState: LazyListState,
+    hasMore: Boolean,
+    onLoadMore: () -> Unit,
+    onRestore: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier
+            .heightIn(max = SCENE_DIALOG_CONTENT_MAX_HEIGHT)
+            .draggableLazyListScrollIndicator(listState),
+        state = listState,
+        contentPadding = PaddingValues(end = 8.dp, top = 2.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // 分页追加时以修订号保持已读卡片的位置。
+        items(items = sceneHistory, key = { it.revision }) { revision ->
+            AgentSceneRevisionCard(revision = revision, onRestore = onRestore)
+        }
+        if (hasMore) {
+            item {
+                TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+                    Text(text = stringResource(R.string.content_search_more))
+                }
+            }
+        }
+    }
+}
+
+/** 渲染单次修订记录卡片，仅在目标快照与当前内容不同时提供恢复操作。 */
+@Composable
+private fun AgentSceneRevisionCard(
+    revision: AgentSceneRevisionItem,
+    onRestore: (Long) -> Unit,
+) {
     AppSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -858,23 +942,39 @@ private fun AgentSceneRevisionCard(revision: AgentSceneRevisionItem) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 13.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 13.dp)
+                .padding(top = if (revision.canRestore) 2.dp else 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // 恢复按钮自带最小触控高度，紧凑标题行与只读修订保持相近的视觉间距。
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.agent_scene_revision, revision.revision),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                Row(
                     modifier = Modifier.weight(1f),
-                )
-                if (revision.changes.isNotEmpty()) {
-                    AgentSceneCountBadge(count = revision.changes.size)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.agent_scene_revision, revision.revision),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(weight = 1f, fill = false),
+                    )
+                    if (revision.changes.isNotEmpty()) {
+                        AgentSceneCountBadge(count = revision.changes.size)
+                    }
+                }
+                if (revision.canRestore) {
+                    TextButton(
+                        onClick = { onRestore(revision.revision) },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text(text = stringResource(R.string.agent_scene_restore))
+                    }
                 }
             }
             if (revision.changes.isEmpty()) {
@@ -1036,92 +1136,123 @@ private fun formatSceneRowDetail(
     return parts.joinToString(" · ")
 }
 
-/** 渲染弹窗底栏操作区：可撤销时将撤销设为描边辅助按钮，关闭保持在最底部。 */
+/** 底部方向操作始终等宽，避免到达历史端点时关闭按钮跳动。 */
 @Composable
 private fun AgentSceneDialogFooter(
+    showHistoryActions: Boolean,
     canUndo: Boolean,
-    onUndo: () -> Unit,
+    canRedo: Boolean,
+    onChange: (SceneHistoryAction) -> Unit,
     onClose: () -> Unit,
 ) {
-    // 沿用公共弹窗按钮的半透明前景与描边适配规则，保持跨弹窗一致的交互手感。
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (canUndo) {
-            val resolvedBorder = dialogControlColor(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+        // 空会话只保留关闭入口，存在修订时用同一行展示两个方向。
+        if (showHistoryActions) {
+            SceneHistoryActions(canUndo = canUndo, canRedo = canRedo, onChange = onChange)
+        }
+        FilledTonalButton(
+            onClick = onClose,
+            modifier = Modifier.fillMaxWidth().height(46.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = dialogButtonColors(ButtonDefaults.filledTonalButtonColors()),
+        ) {
+            Text(
+                text = stringResource(R.string.close),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
             )
-            val borderColor = resolvedBorder.copy(alpha = resolvedBorder.alpha.coerceAtLeast(0.20f))
-            OutlinedButton(
-                onClick = onUndo,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = dialogButtonColors(
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.primary,
-                    ),
-                    fadedContentColor = MaterialTheme.colorScheme.primary,
-                ),
-                border = BorderStroke(width = 1.dp, color = borderColor),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Undo,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.agent_undo_scene),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            FilledTonalButton(
-                onClick = onClose,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = dialogButtonColors(ButtonDefaults.filledTonalButtonColors()),
-            ) {
-                Text(
-                    text = stringResource(R.string.close),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        } else {
-            Button(
-                onClick = onClose,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = dialogButtonColors(
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    fadedContentColor = MaterialTheme.colorScheme.primary,
-                ),
-            ) {
-                Text(
-                    text = stringResource(R.string.close),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        }
+    }
+}
+
+/** 两个方向使用一致的排版。窄屏优先保留完整文字，大字号下仅展示带无障碍名称的图标。 */
+@Composable
+private fun SceneHistoryActions(
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onChange: (SceneHistoryAction) -> Unit,
+) {
+    val undo = stringResource(R.string.agent_undo_scene)
+    val redo = stringResource(R.string.agent_redo_scene)
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // 扣除两按钮间距和水平内边距，按较长的译文决定是否容纳图标。
+        val available = (maxWidth - 10.dp) / 2 - 16.dp
+        val width = maxOf(
+            measurer.measure(text = undo, style = style).size.width,
+            measurer.measure(text = redo, style = style).size.width,
+        )
+        val density = LocalDensity.current
+        val showLabel = width <= with(density) { available.roundToPx() }
+        val showIcon = !showLabel || width <= with(density) { (available - 24.dp).roundToPx() }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SceneHistoryButton(
+                icon = Icons.AutoMirrored.Rounded.Undo,
+                label = undo,
+                showLabel = showLabel,
+                showIcon = showIcon,
+                enabled = canUndo,
+                onClick = { onChange(SceneHistoryAction.Undo) },
+                modifier = Modifier.weight(1f),
+            )
+            SceneHistoryButton(
+                icon = Icons.AutoMirrored.Rounded.Redo,
+                label = redo,
+                showLabel = showLabel,
+                showIcon = showIcon,
+                enabled = canRedo,
+                onClick = { onChange(SceneHistoryAction.Redo) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** 描边沿用弹窗透明度设置，禁用状态使用弱化的中性色。 */
+@Composable
+private fun SceneHistoryButton(
+    icon: ImageVector,
+    label: String,
+    showLabel: Boolean,
+    showIcon: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val border = if (enabled) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 46.dp),
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        colors = dialogButtonColors(
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary),
+            fadedContentColor = colors.primary,
+        ),
+        border = BorderStroke(width = 1.dp, color = dialogControlColor(border)),
+    ) {
+        // 图标与文字只提供一份无障碍名称。
+        if (showIcon) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label.takeUnless { showLabel },
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        if (showIcon && showLabel) Spacer(modifier = Modifier.width(6.dp))
+        if (showLabel) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -1403,7 +1534,8 @@ private fun previewSceneState(): AgentUiState {
     """.trimIndent(),
         sceneHistory = listOf(
             AgentSceneRevisionItem(
-                revision = 2,
+                revision = 1,
+                canRestore = true,
                 changes = listOf(
                     AgentSceneChange(
                         domain = R.string.agent_custom,

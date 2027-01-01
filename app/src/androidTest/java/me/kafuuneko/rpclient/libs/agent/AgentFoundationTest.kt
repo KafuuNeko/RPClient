@@ -19,6 +19,7 @@ import me.kafuuneko.rpclient.libs.agent.model.AgentJson
 import me.kafuuneko.rpclient.libs.backup.BackupDatabaseValidator
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
 import me.kafuuneko.rpclient.libs.agent.model.ConversationRef
+import me.kafuuneko.rpclient.libs.agent.model.SceneHistoryAction
 import me.kafuuneko.rpclient.libs.agent.model.SceneStateChange
 import me.kafuuneko.rpclient.libs.agent.model.ToolInvocationState
 import me.kafuuneko.rpclient.libs.agent.tool.AgentTool
@@ -447,20 +448,114 @@ class AgentFoundationTest {
         assertTrue(mScenes.revisions(mGroup).none { it.effectiveAfterMessageId == second })
     }
 
-    /** 连续撤销跨过撤销产生的快照，并在到达起点后关闭入口。 */
+    /** 连续撤销到起点后，重建仓库也能逐步重做，两个方向均可反复切换。 */
     @Test
     fun undoWalksBackThroughDistinctScenes(): Unit = runBlocking {
         enable(mGroup, "test")
         val first = groupMessage(1)
         val second = groupMessage(2)
         seedGroupLocations(first, second)
-        mScenes.undo(mGroup, 2)
+        assertTrue(mScenes.changeHistory(mGroup, 2, SceneHistoryAction.Undo))
         assertEquals("tower", sceneLocation(mGroup))
-        mScenes.undo(mGroup, 3)
+        assertTrue(mScenes.changeHistory(mGroup, 3, SceneHistoryAction.Undo))
         assertEquals("{}", mScenes.get(mGroup).stateJson)
-        assertFalse(mScenes.canUndo(mScenes.revisions(mGroup)))
-        mScenes.undo(mGroup, 4)
-        assertEquals(4L, mScenes.get(mGroup).revision)
+        assertFalse(mScenes.changeHistory(mGroup, 4, SceneHistoryAction.Undo))
+
+        // 重做沿撤销前的版本继续前进，不重复使用旧修订号。
+        val restarted = SceneStateRepository(mDatabase, mRuns)
+        assertTrue(restarted.changeHistory(mGroup, 4, SceneHistoryAction.Redo))
+        assertEquals("tower", sceneLocation(mGroup))
+        assertTrue(restarted.changeHistory(mGroup, 5, SceneHistoryAction.Redo))
+        assertEquals("harbor", sceneLocation(mGroup))
+        assertFalse(restarted.changeHistory(mGroup, 6, SceneHistoryAction.Redo))
+        assertTrue(restarted.changeHistory(mGroup, 6, SceneHistoryAction.Undo))
+        assertEquals("tower", sceneLocation(mGroup))
+        assertTrue(restarted.changeHistory(mGroup, 7, SceneHistoryAction.Redo))
+        assertEquals("harbor", sceneLocation(mGroup))
+        assertEquals(8L, restarted.get(mGroup).revision)
+    }
+
+    /** 指定恢复只复制内容，不能倒退消息边界或让重做跨过新写入。 */
+    @Test
+    fun restoredRevisionIsANewUndoableEditAtTheLatestBoundary(): Unit = runBlocking {
+        enable(mGroup)
+        val first = groupMessage(1)
+        val second = groupMessage(2)
+        seedGroupLocations(first, second)
+        val third = groupMessage(3)
+        mDatabase.withTransaction {
+            mScenes.applyAgentProposal(
+                mGroup,
+                2,
+                location("forest"),
+                third
+            )
+        }
+        assertTrue(mScenes.changeHistory(mGroup, 3, SceneHistoryAction.Undo))
+        // 恢复到首个快照后，旧重做目标失效，撤销恢复应回到港口。
+        assertTrue(mScenes.changeHistory(mGroup, 4, SceneHistoryAction.Restore(1)))
+        assertEquals("tower", sceneLocation(mGroup))
+        assertEquals(third, mScenes.revisions(mGroup).last().effectiveAfterMessageId)
+        assertFalse(mScenes.changeHistory(mGroup, 5, SceneHistoryAction.Redo))
+        assertTrue(mScenes.changeHistory(mGroup, 5, SceneHistoryAction.Undo))
+        assertEquals("harbor", sceneLocation(mGroup))
+        assertTrue(mScenes.changeHistory(mGroup, 6, SceneHistoryAction.Redo))
+        assertEquals("tower", sceneLocation(mGroup))
+
+        // 分支只继承生效快照。新提案与截断都不能带回被丢弃的未来版本。
+        assertTrue(mScenes.changeHistory(mGroup, 7, SceneHistoryAction.Undo))
+        val branch = ConversationRef.Group(mGroups.createBranchSession(mGroup.id, third, "Branch"))
+        assertFalse(mScenes.changeHistory(branch, 1, SceneHistoryAction.Redo))
+        mDatabase.withTransaction { mScenes.applyAgentProposal(mGroup, 8, location("camp"), third) }
+        assertFalse(mScenes.changeHistory(mGroup, 9, SceneHistoryAction.Redo))
+        assertTrue(mScenes.changeHistory(mGroup, 9, SceneHistoryAction.Undo))
+        mScenes.rollbackFrom(mGroup, third)
+        assertFalse(mScenes.changeHistory(mGroup, 11, SceneHistoryAction.Redo))
+        assertFalse(mScenes.changeHistory(mGroup, 11, SceneHistoryAction.Restore(9)))
+        assertEquals("harbor", sceneLocation(mGroup))
+    }
+
+    /** 保留窗口外的修订不可恢复，失效目标不能被当作会话起点。 */
+    @Test
+    fun prunedRevisionsCannotBeRestoredAsEmptyScenes(): Unit = runBlocking {
+        enable(mSingle)
+        mDatabase.withTransaction {
+            repeat(201) { index ->
+                mScenes.applyAgentProposal(mSingle, index.toLong(), location("place $index"), 0)
+            }
+        }
+        assertEquals(200, mScenes.revisions(mSingle).size)
+        assertFalse(mScenes.changeHistory(mSingle, 201, SceneHistoryAction.Restore(1)))
+        assertTrue(mScenes.changeHistory(mSingle, 201, SceneHistoryAction.Restore(2)))
+        assertEquals("place 1", sceneLocation(mSingle))
+        assertTrue(mScenes.changeHistory(mSingle, 202, SceneHistoryAction.Undo))
+        assertEquals("place 200", sceneLocation(mSingle))
+    }
+
+    /** 过期确认和未授权操作均不能取消等待，确认成功后剧情与任务在同一事务生效。 */
+    @Test
+    fun staleSceneConfirmationDoesNotCancelWaitingAgent(): Unit = runBlocking {
+        enable(mSingle, "test")
+        mDatabase.withTransaction { mScenes.applyAgentProposal(mSingle, 0, location("tower"), 0) }
+        val registry = ToolRegistry(listOf(tool(ToolEffect.ReadOnly) {
+            ToolAction.AwaitingUser(ToolResult.AwaitingUser("Which road?", listOf("north")))
+        }))
+        val token = mRuns.start(mSingle, mCharacterId, 1)
+        val request = call(registry, mRuns.beginTools(token), 0)
+        ToolExecutor(registry, mRuns).execute(token, request)
+
+        val invocationId = mRuns.invocations(token.runId).single().id
+        // 冲突、缺少确认、确认了其他任务或目标不存在都应完整保留问题。
+        val undo = SceneHistoryAction.Undo
+        assertFalse(mScenes.changeHistory(mSingle, 0, undo, invocationId))
+        assertFalse(mScenes.changeHistory(mSingle, 1, undo))
+        assertFalse(mScenes.changeHistory(mSingle, 1, undo, "stale"))
+        assertFalse(mScenes.changeHistory(mSingle, 1, SceneHistoryAction.Redo, invocationId))
+        assertEquals(AgentRunState.WaitingForUser, mRuns.active(mSingle)?.state)
+        assertEquals("tower", sceneLocation(mSingle))
+        assertTrue(mScenes.changeHistory(mSingle, 1, undo, invocationId))
+        assertNull(mRuns.active(mSingle))
+        assertEquals("{}", mScenes.get(mSingle).stateJson)
     }
 
     /** 编辑历史消息后，群聊分支与当前状态只保留编辑边界前的事实。 */

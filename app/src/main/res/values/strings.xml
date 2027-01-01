@@ -1758,7 +1758,12 @@
     <string name="agent_limit_auto_batches">Automatic group batches</string>
     <string name="agent_limit_group_seconds">Group active time limit (seconds)</string>
     <string name="agent_limit_watermark">Compaction watermark (%)</string>
-    <string name="agent_undo_scene">Undo last scene change</string>
+    <string name="agent_undo_scene">Undo</string>
+    <string name="agent_redo_scene">Redo</string>
+    <string name="agent_scene_restore">Restore</string>
+    <string name="agent_scene_restore_title">Restore revision %1$d?</string>
+    <string name="agent_scene_cancel_waiting">This will cancel the pending Agent task.</string>
+    <string name="agent_scene_history_conflict">The scene or Agent task changed. Review it and try again.</string>
     <string name="agent_answer">Your answer</string>
     <string name="agent_resume">Answer and resume</string>
     <string name="agent_expand">Expand task</string>
@@ -1816,8 +1821,8 @@
     <string name="agent_scene_title">Scene state</string>
     <string name="agent_scene_revision">Rev %1$d</string>
     <string name="agent_scene_empty">No scene state recorded yet.</string>
-    <string name="agent_scene_current">Current state</string>
-    <string name="agent_scene_history">Recent changes</string>
+    <string name="agent_scene_current">Current</string>
+    <string name="agent_scene_history">History</string>
     <string name="agent_tool_group_lore">World book</string>
     <string name="agent_tool_group_chat">Chat history</string>
     <string name="agent_tool_group_memory">Memory</string>
@@ -2005,7 +2010,6 @@
     <string name="tool_settings_value_label">Value</string>
     <string name="tool_settings_deleted_external_tool">Deleted external tool</string>
     <string name="file_picker_unavailable">No app can open the document picker.</string>
-    <string name="agent_scene_undo_conflict">Scene state changed. Review its latest revision before undoing.</string>
     <string name="agent_decline">Decline</string>
     <string name="agent_policy_entry">Agent policies</string>
     <string name="agent_policy_tab">Policy</string>

@@ -2,6 +2,7 @@ package me.kafuuneko.rpclient.feature.agent.model
 
 import androidx.annotation.StringRes
 import me.kafuuneko.rpclient.libs.agent.model.AgentRunState
+import me.kafuuneko.rpclient.libs.agent.model.SceneHistoryAction
 
 /**
  * 单聊与群聊共用的 Agent 面板状态树。
@@ -19,6 +20,8 @@ data class AgentUiState(
     val sceneRevision: Long = 0,
     val sceneHistory: List<AgentSceneRevisionItem> = emptyList(),
     val canUndoScene: Boolean = false,
+    val canRedoScene: Boolean = false,
+    val hasMoreSceneHistory: Boolean = false,
     val tasks: List<AgentTaskItem> = emptyList(),
     val running: Boolean = false,
     val expandedRunIds: Set<String> = emptySet(),
@@ -63,8 +66,19 @@ internal fun selectPendingAgentTasks(
 
 sealed interface AgentDialogState {
     data object None : AgentDialogState
-    data class Scene(@param:StringRes val error: Int? = null) : AgentDialogState
+    data class Scene(
+        @param:StringRes val error: Int? = null,
+        val confirmation: AgentSceneConfirmation? = null,
+    ) : AgentDialogState
 }
+
+/** 锁定用户预览时的修订与等待任务，后台刷新不得改变确认操作的含义。 */
+data class AgentSceneConfirmation(
+    val action: SceneHistoryAction,
+    val expectedRevision: Long,
+    val waitingInvocationId: String?,
+    val changes: List<AgentSceneChange>,
+)
 
 /** 剧情状态固定领域的语义分类，用于驱动结构化排版、图标与差异展示。 */
 enum class AgentSceneDomain {
@@ -89,6 +103,7 @@ enum class AgentSceneDomain {
 data class AgentSceneRevisionItem(
     val revision: Long,
     val changes: List<AgentSceneChange> = emptyList(),
+    val canRestore: Boolean = false,
 )
 
 /** 按玩家可识别的栏目组织剧情属性，标记保存物品数量、目标状态或字段值。 */
@@ -252,7 +267,12 @@ sealed interface AgentUiAction {
     data class ToggleEnabled(val enabled: Boolean) : AgentUiAction
     data object ManagePolicy : AgentUiAction
     data object OpenSceneDialog : AgentUiAction
-    data object UndoScene : AgentUiAction
+    data class ChangeScene(val action: SceneHistoryAction, val expectedRevision: Long) :
+        AgentUiAction
+
+    data object LoadMoreSceneHistory : AgentUiAction
+    data object ConfirmSceneChange : AgentUiAction
+    data object DismissSceneConfirmation : AgentUiAction
     data object DismissSettingsDialog : AgentUiAction
     data class ToggleTask(val runId: String) : AgentUiAction
     data class DismissTask(val runId: String) : AgentUiAction
