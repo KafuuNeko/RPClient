@@ -644,14 +644,14 @@ private fun ConversationMessageActionBar(
         enter = fadeIn() + expandVertically(),
         exit = fadeOut() + shrinkVertically(),
     ) {
-        // 独立采样气泡区域的壁纸模糊，操作栏与正文共用透明度而不重复叠加底色。
+        // 投影时用不透明底色遮住阴影内部的亮带，半透明时沿用原有的壁纸混合比例。
+        val bubbleOpacity = LocalPageBubbleOpacity.current
+        val barColor = MaterialTheme.colorScheme.surfaceVariant
         PageSurface(
             kind = PageSurfaceKind.Bubble,
             shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(
-                alpha = 0.88f * LocalPageBubbleOpacity.current,
-            ),
-            shadowElevation = 2.dp * LocalPageBubbleOpacity.current,
+            color = if (bubbleOpacity < 1f) barColor.copy(alpha = 0.88f * bubbleOpacity) else barColor,
+            shadowElevation = 2.dp * bubbleOpacity,
             modifier = Modifier.padding(top = 2.dp),
         ) {
             Row(
